@@ -32,7 +32,7 @@ const RECENT_DAY_OPTIONS = [2, 3, 4, 5, 6, 7] as const;
 type RecentDayOption = (typeof RECENT_DAY_OPTIONS)[number];
 type GraphViewMode = 'year' | 'recent';
 
-export function HabitList() {
+export function HabitList({ showAuth = true }: { showAuth?: boolean }) {
   const { habits, logs, addHabit, deleteHabit, updateHabit, toggleHabitDate, updateHabitDate } = useHabits();
   const [newHabitName, setNewHabitName] = useState('');
   const [selectedColor, setSelectedColor] = useState(COLORS[0]);
@@ -151,7 +151,7 @@ export function HabitList() {
         </h1>
 
         <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-          <AuthButton />
+          {showAuth && <AuthButton />}
           <Dialog open={isModalOpen} onOpenChange={setIsModalOpen}>
           <DialogTrigger asChild>
             <button

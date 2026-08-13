@@ -1,0 +1,30 @@
+import { Pause, Play } from 'lucide-react';
+import { useWorkout } from '../data/WorkoutContext';
+import { getCurrentPlanDay, getDayItems, getItemSets } from '../model/workoutReducer';
+import { getCurrentWorkoutProgram } from '../model/program';
+import { ExercisePicker } from './ExercisePicker';
+import { FinishWorkoutDialog } from './FinishWorkoutDialog';
+import { SnackChecklist } from './SnackChecklist';
+import { WorkoutExerciseCard } from './WorkoutExerciseCard';
+import { WorkoutPathSwitcher } from './WorkoutPathSwitcher';
+
+export function TodayWorkoutView() {
+  const { state, dispatch } = useWorkout();
+  const program = getCurrentWorkoutProgram();
+  const activeSequence = state.activeSequenceId ? state.sequencesById[state.activeSequenceId] : undefined;
+  const needsProgramReplacement = activeSequence && (
+    activeSequence.program.programId !== program.programId ||
+    activeSequence.program.programVersion !== program.programVersion
+  );
+  if (!activeSequence || needsProgramReplacement) return <section className="space-y-4 rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"><div><h2 className="text-lg font-semibold">{needsProgramReplacement ? 'Choose a starting day for the new program' : 'Choose your first plan day'}</h2><p className="mt-1 text-sm text-zinc-500">{needsProgramReplacement ? 'Your existing workout history stays unchanged. Starting the new version retires the previous sequence.' : 'Your seven-day sequence advances when you finish or skip.'}</p></div><div className="grid gap-2 sm:grid-cols-2">{program.days.map((day) => <button key={day.id} onClick={() => dispatch({ type: 'startSequence', program, startingPosition: day.sequence })} className="rounded-xl border border-zinc-200 p-3 text-left hover:bg-zinc-50 dark:border-zinc-700 dark:hover:bg-zinc-800"><span className="block font-semibold">{day.name}</span><span className="text-xs text-zinc-500">Originally {day.originalWeekday}</span></button>)}</div></section>;
+  const planDay = getCurrentPlanDay(state)!;
+  const day = state.currentDayId ? state.daysById[state.currentDayId] : undefined;
+  if (!day) return <section className="space-y-4"><div className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"><p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Next in your sequence · {planDay.originalWeekday}</p><h2 className="mt-1 text-2xl font-bold">{planDay.name}</h2><p className="mt-3 text-sm text-zinc-600 dark:text-zinc-300">{planDay.guidance}</p></div><WorkoutPathSwitcher day={planDay} onChange={(pathId) => dispatch({ type: 'selectPath', pathId })} /></section>;
+  const items = getDayItems(state, day.id);
+  const active = items.filter((item) => item.prescriptions[day.selectedPathId]);
+  const main = active.filter((item) => item.sections[day.selectedPathId] === 'main');
+  const snacks = active.filter((item) => item.sections[day.selectedPathId] === 'snack');
+  const retained = items.filter((item) => !item.prescriptions[day.selectedPathId] && (item.state !== 'pending' || getItemSets(state, item.id).some((set) => set.state !== 'pending')));
+  const timerSeconds = day.elapsedSeconds + (day.timerStartedAt ? Math.max(0, Math.floor((Date.now() - day.timerStartedAt) / 1000)) : 0);
+  return <div className="space-y-4"><section className="rounded-2xl border border-zinc-200 bg-white p-5 dark:border-zinc-800 dark:bg-zinc-900"><p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{day.planDay.originalWeekday} · step {day.sequenceStep + 1}</p><h2 className="mt-1 text-2xl font-bold">{day.planDay.name}</h2><div className="mt-3 flex items-center gap-2 text-sm"><button onClick={() => dispatch({ type: day.timerStartedAt ? 'stopTimer' : 'startTimer' })} className="rounded-lg border border-zinc-200 p-2 dark:border-zinc-700" aria-label={day.timerStartedAt ? 'Pause workout timer' : 'Start workout timer'}>{day.timerStartedAt ? <Pause size={16} /> : <Play size={16} />}</button><span>{Math.floor(timerSeconds / 60)}:{String(timerSeconds % 60).padStart(2, '0')}</span><span className="text-zinc-500 capitalize">{day.status}</span></div><p className="mt-3 text-sm text-zinc-600 dark:text-zinc-300">{day.planDay.guidance}</p><details className="mt-3 text-sm"><summary className="cursor-pointer font-medium">Warm-up guidance</summary><p className="mt-2 text-zinc-500">{program.warmup}</p></details></section><WorkoutPathSwitcher day={day.planDay} value={day.selectedPathId} onChange={(pathId) => dispatch({ type: 'selectPath', pathId })} /><section className="space-y-3"><h2 className="font-semibold">Main session</h2>{main.map((item) => <div key={item.id}><WorkoutExerciseCard item={item} sets={getItemSets(state, item.id)} pathId={day.selectedPathId} /></div>)}<button onClick={() => dispatch({ type: 'finishSection', section: 'main' })} className="text-sm font-medium text-zinc-500">{day.mainFinished ? 'Main session finished' : 'Finish main session'}</button></section>{snacks.length > 0 && <><SnackChecklist items={snacks} /><div className="space-y-3">{snacks.filter((item) => item.modality !== 'completion').map((item) => <div key={item.id}><WorkoutExerciseCard item={item} sets={getItemSets(state, item.id)} pathId={day.selectedPathId} /></div>)}</div></>}{retained.length > 0 && <section><h2 className="mb-2 font-semibold">Retained off-path work</h2>{retained.map((item) => <div key={item.id}><WorkoutExerciseCard item={item} sets={getItemSets(state, item.id)} pathId={day.selectedPathId} /></div>)}</section>}<ExercisePicker /><textarea aria-label="Workout day note" value={day.dayNote} onChange={(e) => dispatch({ type: 'updateDayNote', note: e.target.value })} placeholder="Day note" className="min-h-20 w-full rounded-xl border border-zinc-200 bg-white p-3 text-sm dark:border-zinc-800 dark:bg-zinc-900" /><div className="flex flex-wrap gap-2"><FinishWorkoutDialog /><button onClick={() => dispatch({ type: 'skipDay', reason: window.prompt('Optional skip reason') ?? undefined })} className="rounded-xl border border-zinc-200 px-4 py-3 font-semibold dark:border-zinc-700">Skip day</button></div></div>;
+}

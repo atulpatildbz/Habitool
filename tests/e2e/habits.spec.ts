@@ -43,6 +43,11 @@ async function createHabit(page: Page, name: string, options?: { target?: number
   await expect(page.getByRole("heading", { name })).toBeVisible();
 }
 
+// Edit and Delete live behind a per-habit "More options" popover menu.
+async function openMoreMenu(page: Page, name: string) {
+  await page.getByRole("button", { name: `More options for ${name}` }).click();
+}
+
 test("creates, updates, and deletes a habit in local mode", async ({ page }) => {
   await gotoApp(page);
 
@@ -53,7 +58,8 @@ test("creates, updates, and deletes a habit in local mode", async ({ page }) => 
   await page.getByRole("button", { name: "Toggle Read 20 minutes for today" }).click();
   await expect(page.locator(`button[title="${todayLabel()}: 1 / 1"]`)).toBeVisible();
 
-  await page.getByRole("button", { name: "Edit Read 20 minutes" }).click();
+  await openMoreMenu(page, "Read 20 minutes");
+  await page.getByRole("button", { name: "Edit" }).click();
   await expect(page.getByText("Edit Habit")).toBeVisible();
   await page.getByPlaceholder("Name your habit...").fill("Read 30 minutes");
   await page.getByRole("button", { name: "Save Changes" }).click();
@@ -61,7 +67,8 @@ test("creates, updates, and deletes a habit in local mode", async ({ page }) => 
   await expect(page.getByRole("heading", { name: "Read 30 minutes" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Read 20 minutes" })).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Delete Read 30 minutes" }).click();
+  await openMoreMenu(page, "Read 30 minutes");
+  await page.getByRole("button", { name: "Delete" }).click();
   await expect(page.getByText("No habits yet. Add one above to get started!")).toBeVisible();
 });
 
@@ -84,14 +91,58 @@ test("supports target-based habits and opens calendar details", async ({ page })
   await createHabit(page, "Workout", { target: 2, streakGoal: 5 });
 
   const progressInput = page.getByLabel("Workout progress for today");
-  await expect(progressInput).toHaveValue("0");
+  // A fresh target habit renders an empty input with a "0" placeholder.
+  await expect(progressInput).toHaveValue("");
   await progressInput.fill("2");
   await expect(page.locator(`button[title="${todayLabel()}: 2 / 2"]`)).toBeVisible();
 
   await page.getByRole("heading", { name: "Workout" }).click();
   const dialog = page.getByRole("dialog", { name: "Track Workout" });
   await expect(dialog).toBeVisible();
-  await expect(dialog.getByText("Su")).toBeVisible();
+  await expect(dialog.getByText("Su", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+});
+
+test("shows streak and consistency stats in the detail dialog", async ({ page }) => {
+  await gotoApp(page);
+
+  await createHabit(page, "Stretch");
+  await page.getByRole("button", { name: "Toggle Stretch for today" }).click();
+  await expect(page.locator(`button[title="${todayLabel()}: 1 / 1"]`)).toBeVisible();
+
+  await page.getByRole("heading", { name: "Stretch" }).click();
+  const dialog = page.getByRole("dialog", { name: "Track Stretch" });
+  await expect(dialog).toBeVisible();
+
+  await expect(dialog.getByText("Current streak")).toBeVisible();
+  await expect(dialog.getByText("Longest streak")).toBeVisible();
+  await expect(dialog.getByText("Total days")).toBeVisible();
+  await expect(dialog.getByText("All-time consistency")).toBeVisible();
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+});
+
+test("toggles between year and recent-day graph views", async ({ page }) => {
+  await gotoApp(page);
+
+  await createHabit(page, "Meditate");
+
+  const viewButton = page.getByRole("button", { name: "Open view options" });
+  await expect(viewButton).toContainText("Year View");
+
+  await viewButton.click();
+  await page.getByRole("button", { name: "Last X Days" }).click();
+  await expect(viewButton).toContainText("Last 5 days");
+
+  // The day-window buttons (2-7) live in the same open popover.
+  await page.getByRole("button", { name: "3", exact: true }).click();
+  await expect(viewButton).toContainText("Last 3 days");
+
+  await page.keyboard.press("Escape");
+
+  await viewButton.click();
+  await page.getByRole("button", { name: "Year", exact: true }).click();
+  await expect(viewButton).toContainText("Year View");
 });
