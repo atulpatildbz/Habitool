@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { HabitList } from './components/HabitList';
+import { AppShell } from './shell/AppShell';
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
 import { ConvexReactClient } from "convex/react";
 import { HybridHabitProvider, LocalOnlyProvider } from "./hooks/HabitContext";
+import { HybridWorkoutProvider, LocalWorkoutProvider } from './workout/data/WorkoutContext';
 
 const convexUrl = import.meta.env.VITE_CONVEX_URL;
 const convex = convexUrl ? new ConvexReactClient(convexUrl) : null;
@@ -17,12 +18,16 @@ export default function App() {
       {convex ? (
         <ConvexAuthProvider client={convex} shouldHandleCode={false}>
           <HybridHabitProvider>
-            <HabitList />
+            <HybridWorkoutProvider deployment={convexUrl}>
+              <AppShell />
+            </HybridWorkoutProvider>
           </HybridHabitProvider>
         </ConvexAuthProvider>
       ) : (
         <LocalOnlyProvider>
-          <HabitList />
+          <LocalWorkoutProvider>
+            <AppShell />
+          </LocalWorkoutProvider>
         </LocalOnlyProvider>
       )}
     </div>

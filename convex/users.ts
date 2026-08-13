@@ -11,6 +11,7 @@ export const getCurrent = query({
     if (!user) return null;
 
     return {
+      id: userId,
       name: user.name ?? null,
       email: user.email ?? null,
       image: user.image ?? null,
