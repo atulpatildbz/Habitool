@@ -1,4 +1,4 @@
-import { useMemo, useRef, useEffect } from 'react';
+import { memo, useMemo, useRef, useEffect } from 'react';
 import { 
   format, 
   subDays, 
@@ -17,7 +17,7 @@ interface ContributionGraphProps {
   onToggleDate: (date: Date) => void;
 }
 
-export function ContributionGraph({ habit, logs, onToggleDate }: ContributionGraphProps) {
+export const ContributionGraph = memo(function ContributionGraph({ habit, logs, onToggleDate }: ContributionGraphProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -35,9 +35,16 @@ export function ContributionGraph({ habit, logs, onToggleDate }: ContributionGra
     const start = startOfWeek(subDays(today, 364));
     const end = endOfWeek(today);
 
-    const days = eachDayOfInterval({ start, end });
-    
-    const weeksArray: Date[][] = [];
+    // Date math and formatting are done once per mount rather than on every render.
+    const days = eachDayOfInterval({ start, end }).map((day) => ({
+      day,
+      time: day.getTime(),
+      dateStr: format(day, 'yyyy-MM-dd'),
+      label: format(day, 'MMM d, yyyy'),
+      isFutureDate: isFuture(day) && !isToday(day),
+    }));
+
+    const weeksArray: (typeof days)[] = [];
     for (let i = 0; i < days.length; i += 7) {
       weeksArray.push(days.slice(i, i + 7));
     }
@@ -45,19 +52,22 @@ export function ContributionGraph({ habit, logs, onToggleDate }: ContributionGra
     return weeksArray;
   }, []);
 
+  const target = habit.target || 1;
+  const createdAtTime = useMemo(() => new Date(habit.createdAt).getTime(), [habit.createdAt]);
+
   return (
     <div ref={scrollRef} className="flex flex-col gap-2 overflow-x-auto pb-4 scrollbar-hide">
       <div className="flex gap-1 min-w-max pl-8 text-[10px] text-zinc-500 h-4">
         {weeks.map((week, i) => {
           // Check if this week is the first week of a new month
-          const currentMonth = week[0].getMonth();
-          const prevMonth = i > 0 ? weeks[i-1][0].getMonth() : -1;
+          const currentMonth = week[0].day.getMonth();
+          const prevMonth = i > 0 ? weeks[i-1][0].day.getMonth() : -1;
           const isNewMonth = currentMonth !== prevMonth;
           
           return (
             <div key={i} className="w-3 shrink-0 relative">
               {isNewMonth && (
-                <span className="absolute left-0 whitespace-nowrap">{format(week[0], 'MMM')}</span>
+                <span className="absolute left-0 whitespace-nowrap">{format(week[0].day, 'MMM')}</span>
               )}
             </div>
           );
@@ -77,16 +87,12 @@ export function ContributionGraph({ habit, logs, onToggleDate }: ContributionGra
         
         {weeks.map((week, wIndex) => (
           <div key={wIndex} className="flex flex-col gap-1 shrink-0">
-            {week.map((day, dIndex) => {
-              const dateStr = format(day, 'yyyy-MM-dd');
-              const isFutureDate = isFuture(day) && !isToday(day);
+            {week.map(({ day, time, dateStr, label, isFutureDate }, dIndex) => {
               const val = logs[dateStr] || 0;
-              const target = habit.target || 1;
               const opacity = val >= target ? 1 : Math.max(0.3, val / target);
               const color = val > 0 ? habit.color : undefined;
-              
-              const isBeforeCreation = day < new Date(habit.createdAt);
-              
+              const isBeforeCreation = time < createdAtTime;
+
               return (
                 <button
                   key={dIndex}
@@ -106,7 +112,7 @@ export function ContributionGraph({ habit, logs, onToggleDate }: ContributionGra
                     backgroundColor: color,
                     opacity: val > 0 ? opacity : undefined,
                   }}
-                  title={`${format(day, 'MMM d, yyyy')}: ${val} / ${target}`}
+                  title={`${label}: ${val} / ${target}`}
                 />
               );
             })}
@@ -115,4 +121,4 @@ export function ContributionGraph({ habit, logs, onToggleDate }: ContributionGra
       </div>
     </div>
   );
-}
+});

@@ -1,4 +1,4 @@
-import { createContext, useContext, ReactNode, useState } from 'react';
+import { createContext, ReactNode, useMemo, useRef, useState } from 'react';
 import { HabitContextType } from './types';
 import { useLocalHabits } from './useLocalHabits';
 import { useCachedCloudHabits } from './useCachedCloudHabits';
@@ -44,12 +44,35 @@ export function HybridHabitProvider({ children }: { children: ReactNode }) {
   return <LocalOnlyProvider>{children}</LocalOnlyProvider>;
 }
 
+/**
+ * Expose the provider's actions as stable function identities (they forward to the
+ * latest implementation), so memoized habit cards don't re-render just because the
+ * provider re-rendered. The value only changes when habits or logs change.
+ */
+function useStableHabitContext(source: HabitContextType): HabitContextType {
+  const latest = useRef(source);
+  latest.current = source;
+
+  const actions = useMemo(() => ({
+    addHabit: ((...args) => latest.current.addHabit(...args)) as HabitContextType['addHabit'],
+    deleteHabit: ((...args) => latest.current.deleteHabit(...args)) as HabitContextType['deleteHabit'],
+    updateHabit: ((...args) => latest.current.updateHabit(...args)) as HabitContextType['updateHabit'],
+    toggleHabitDate: ((...args) => latest.current.toggleHabitDate(...args)) as HabitContextType['toggleHabitDate'],
+    updateHabitDate: ((...args) => latest.current.updateHabitDate(...args)) as HabitContextType['updateHabitDate'],
+  }), []);
+
+  return useMemo(
+    () => ({ habits: source.habits, logs: source.logs, ...actions }),
+    [source.habits, source.logs, actions],
+  );
+}
+
 export function LocalOnlyProvider({ children }: { children: ReactNode }) {
-  const local = useLocalHabits();
-  return <HabitContext.Provider value={local}>{children}</HabitContext.Provider>;
+  const value = useStableHabitContext(useLocalHabits());
+  return <HabitContext.Provider value={value}>{children}</HabitContext.Provider>;
 }
 
 function CloudHabitProvider({ children }: { children: ReactNode }) {
-  const cloud = useCachedCloudHabits();
-  return <HabitContext.Provider value={cloud}>{children}</HabitContext.Provider>;
+  const value = useStableHabitContext(useCachedCloudHabits());
+  return <HabitContext.Provider value={value}>{children}</HabitContext.Provider>;
 }

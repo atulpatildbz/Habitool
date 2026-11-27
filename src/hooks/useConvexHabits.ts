@@ -4,8 +4,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../convex/_generated/api";
 import { format } from "date-fns";
 import { Habit, HabitLog } from "./types";
+import { reuseUnchangedHabitLogs } from "./reuseUnchanged";
 
 const LOG_UPDATE_DEBOUNCE_MS = 350;
+// Prefix for ids of habits that exist only in Convex's optimistic layer. They can't be
+// sent to the server (they aren't valid document ids) until the real insert lands.
+const OPTIMISTIC_ID_PREFIX = "optimistic:";
+
+const isOptimisticId = (id: string) => id.startsWith(OPTIMISTIC_ID_PREFIX);
 
 function logKey(habitId: string, date: string) {
   return `${habitId}|${date}`;
@@ -16,29 +22,31 @@ export function useConvexHabits() {
   const logsResult = useQuery(api.logs.get);
   // `undefined` means the subscription hasn't resolved yet; `[]` means loaded-empty.
   const loaded = habitsResult !== undefined;
-  const habitsRaw = habitsResult || [];
-  const logsRaw = logsResult || [];
   const [pendingLogValues, setPendingLogValues] = useState<Record<string, number>>({});
   const pendingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
-  const habits: Habit[] = habitsRaw.map((h: any) => ({
-    id: h._id,
-    name: h.name,
-    color: h.color,
-    icon: h.icon,
-    target: h.target,
-    streakGoal: h.streakGoal,
-    createdAt: new Date(h._creationTime).toISOString(),
-  }));
+  const habits: Habit[] = useMemo(
+    () =>
+      (habitsResult || []).map((h: any) => ({
+        id: h._id,
+        name: h.name,
+        color: h.color,
+        icon: h.icon,
+        target: h.target,
+        streakGoal: h.streakGoal,
+        createdAt: new Date(h._creationTime).toISOString(),
+      })),
+    [habitsResult],
+  );
 
   const serverLogs: HabitLog = useMemo(
     () =>
-      logsRaw.reduce((acc: any, log: any) => {
+      (logsResult || []).reduce((acc: any, log: any) => {
         if (!acc[log.habitId]) acc[log.habitId] = {};
         acc[log.habitId][log.date] = log.value;
         return acc;
       }, {}),
-    [logsRaw],
+    [logsResult],
   );
 
   const serverValuesByKey = useMemo(() => {
@@ -51,6 +59,7 @@ export function useConvexHabits() {
     return values;
   }, [serverLogs]);
 
+  const previousLogsRef = useRef<HabitLog | undefined>(undefined);
   const logs: HabitLog = useMemo(() => {
     const merged: HabitLog = {};
 
@@ -74,14 +83,77 @@ export function useConvexHabits() {
       }
     }
 
-    return merged;
+    const shared = reuseUnchangedHabitLogs(previousLogsRef.current, merged);
+    previousLogsRef.current = shared;
+    return shared;
   }, [pendingLogValues, serverLogs]);
 
-  const createHabit = useMutation(api.habits.create);
-  const updateHabitMut = useMutation(api.habits.update);
-  const deleteHabitMut = useMutation(api.habits.remove);
-  const toggleLog = useMutation(api.logs.toggle);
+  // Optimistic updates make taps render instantly instead of waiting for the server
+  // round-trip; Convex rolls them back automatically if the mutation fails.
+  const createHabitRaw = useMutation(api.habits.create);
+  const updateHabitRaw = useMutation(api.habits.update);
+  const deleteHabitRaw = useMutation(api.habits.remove);
+  const toggleLogRaw = useMutation(api.logs.toggle);
   const updateLog = useMutation(api.logs.update);
+
+  const createHabit = useMemo(
+    () =>
+      createHabitRaw.withOptimisticUpdate((store: any, args: any) => {
+        const current = store.getQuery(api.habits.get, {});
+        if (current === undefined) return;
+        store.setQuery(api.habits.get, {}, [
+          ...current,
+          { ...args, _id: `${OPTIMISTIC_ID_PREFIX}${crypto.randomUUID()}`, _creationTime: Date.now(), userId: "" },
+        ]);
+      }),
+    [createHabitRaw],
+  );
+
+  const updateHabitMut = useMemo(
+    () =>
+      updateHabitRaw.withOptimisticUpdate((store: any, { id, ...updates }: any) => {
+        const current = store.getQuery(api.habits.get, {});
+        if (current === undefined) return;
+        store.setQuery(api.habits.get, {}, current.map((h: any) => (h._id === id ? { ...h, ...updates } : h)));
+      }),
+    [updateHabitRaw],
+  );
+
+  const deleteHabitMut = useMemo(
+    () =>
+      deleteHabitRaw.withOptimisticUpdate((store: any, { id }: any) => {
+        const habitsNow = store.getQuery(api.habits.get, {});
+        if (habitsNow !== undefined) store.setQuery(api.habits.get, {}, habitsNow.filter((h: any) => h._id !== id));
+        const logsNow = store.getQuery(api.logs.get, {});
+        if (logsNow !== undefined) store.setQuery(api.logs.get, {}, logsNow.filter((l: any) => l.habitId !== id));
+      }),
+    [deleteHabitRaw],
+  );
+
+  const toggleLog = useMemo(
+    () =>
+      toggleLogRaw.withOptimisticUpdate((store: any, { habitId, date, target }: any) => {
+        const current = store.getQuery(api.logs.get, {});
+        if (current === undefined) return;
+        const existing = current.find((l: any) => l.habitId === habitId && l.date === date);
+        if (!existing) {
+          store.setQuery(api.logs.get, {}, [
+            ...current,
+            { _id: `${OPTIMISTIC_ID_PREFIX}${habitId}|${date}`, _creationTime: Date.now(), userId: "", habitId, date, value: target },
+          ]);
+          return;
+        }
+        const nextValue = existing.value >= target ? 0 : target;
+        store.setQuery(
+          api.logs.get,
+          {},
+          nextValue === 0
+            ? current.filter((l: any) => l !== existing)
+            : current.map((l: any) => (l === existing ? { ...l, value: nextValue } : l)),
+        );
+      }),
+    [toggleLogRaw],
+  );
 
   useEffect(() => {
     return () => {
@@ -115,14 +187,17 @@ export function useConvexHabits() {
   };
 
   const updateHabit = (id: string, updates: Partial<Habit>) => {
+    if (isOptimisticId(id)) return;
     updateHabitMut({ id, ...updates });
   };
 
   const deleteHabit = (id: string) => {
+    if (isOptimisticId(id)) return;
     deleteHabitMut({ id });
   };
 
   const toggleHabitDate = (habitId: string, date: Date, target: number = 1) => {
+    if (isOptimisticId(habitId)) return;
     const dateString = format(date, 'yyyy-MM-dd');
     const key = logKey(habitId, dateString);
     const existingTimer = pendingTimersRef.current[key];
@@ -140,6 +215,7 @@ export function useConvexHabits() {
   };
 
   const updateHabitDate = (habitId: string, date: Date, value: number) => {
+    if (isOptimisticId(habitId)) return;
     const dateString = format(date, 'yyyy-MM-dd');
     const key = logKey(habitId, dateString);
     const normalizedValue = Number.isFinite(value) ? value : 0;

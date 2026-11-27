@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { eachDayOfInterval, format, isToday, subDays } from 'date-fns';
 import { cn } from '../lib/utils';
 import { Habit } from '../hooks/useHabits';
@@ -10,7 +10,7 @@ interface RecentDaysGraphProps {
   onToggleDate: (date: Date) => void;
 }
 
-export function RecentDaysGraph({ habit, logs, days, onToggleDate }: RecentDaysGraphProps) {
+export const RecentDaysGraph = memo(function RecentDaysGraph({ habit, logs, days, onToggleDate }: RecentDaysGraphProps) {
   const dayWindow = useMemo(() => {
     const today = new Date();
     const start = subDays(today, days - 1);
@@ -71,4 +71,4 @@ export function RecentDaysGraph({ habit, logs, days, onToggleDate }: RecentDaysG
       </div>
     </div>
   );
-}
+});
