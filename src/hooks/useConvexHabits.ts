@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../convex/_generated/api";
 import { format } from "date-fns";
 import { Habit, HabitLog } from "./types";
-import { reuseUnchangedHabitLogs } from "./reuseUnchanged";
+import { useStableHabitLogs } from "./reuseUnchanged";
 
 const LOG_UPDATE_DEBOUNCE_MS = 350;
 // Prefix for ids of habits that exist only in Convex's optimistic layer. They can't be
@@ -59,8 +59,7 @@ export function useConvexHabits() {
     return values;
   }, [serverLogs]);
 
-  const previousLogsRef = useRef<HabitLog | undefined>(undefined);
-  const logs: HabitLog = useMemo(() => {
+  const mergedLogs: HabitLog = useMemo(() => {
     const merged: HabitLog = {};
 
     for (const [habitId, habitLogs] of Object.entries(serverLogs)) {
@@ -83,10 +82,9 @@ export function useConvexHabits() {
       }
     }
 
-    const shared = reuseUnchangedHabitLogs(previousLogsRef.current, merged);
-    previousLogsRef.current = shared;
-    return shared;
+    return merged;
   }, [pendingLogValues, serverLogs]);
+  const logs = useStableHabitLogs(mergedLogs);
 
   // Optimistic updates make taps render instantly instead of waiting for the server
   // round-trip; Convex rolls them back automatically if the mutation fails.

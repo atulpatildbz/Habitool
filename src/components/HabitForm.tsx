@@ -24,7 +24,10 @@ const ICON_TAGS_URL = 'https://unpkg.com/lucide-static@0.546.0/tags.json';
 let iconTagsPromise: Promise<Record<string, string[]>> | null = null;
 function loadIconTags() {
   iconTagsPromise ??= fetch(ICON_TAGS_URL)
-    .then(res => res.json() as Promise<Record<string, string[]>>)
+    .then(res => {
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json() as Promise<Record<string, string[]>>;
+    })
     .catch(err => {
       console.error('Failed to load icon tags', err);
       iconTagsPromise = null;

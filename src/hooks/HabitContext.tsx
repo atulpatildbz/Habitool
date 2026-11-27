@@ -1,4 +1,4 @@
-import { createContext, ReactNode, useMemo, useRef, useState } from 'react';
+import { createContext, ReactNode, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { HabitContextType } from './types';
 import { useLocalHabits } from './useLocalHabits';
 import { useCachedCloudHabits } from './useCachedCloudHabits';
@@ -51,7 +51,9 @@ export function HybridHabitProvider({ children }: { children: ReactNode }) {
  */
 function useStableHabitContext(source: HabitContextType): HabitContextType {
   const latest = useRef(source);
-  latest.current = source;
+  useLayoutEffect(() => {
+    latest.current = source;
+  });
 
   const actions = useMemo(() => ({
     addHabit: ((...args) => latest.current.addHabit(...args)) as HabitContextType['addHabit'],

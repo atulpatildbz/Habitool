@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { HabitLog } from './types';
 
 function shallowEqual(a: Record<string, number>, b: Record<string, number>) {
@@ -19,4 +20,13 @@ export function reuseUnchangedHabitLogs(prev: HabitLog | undefined, next: HabitL
     out[habitId] = before && shallowEqual(before, next[habitId]) ? before : next[habitId];
   }
   return out;
+}
+
+/** Render-safe wrapper: remembers the previous result via state, not a mutated ref. */
+export function useStableHabitLogs(next: HabitLog): HabitLog {
+  const [state, setState] = useState(() => ({ source: next, value: next }));
+  if (state.source === next) return state.value;
+  const value = reuseUnchangedHabitLogs(state.value, next);
+  setState({ source: next, value });
+  return value;
 }
