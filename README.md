@@ -1,12 +1,15 @@
 # Habitool
 
+**Live app: https://atulpatildbz.github.io/Habitool/** (installable as a PWA, see [Install on your phone](#install-on-your-phone))
+
 A fast, local-first habit tracker. Build streaks, log daily progress, and watch a
 GitHub-style contribution graph fill in for every habit. Works fully offline in the
-browser, installs as a native Android/iOS app, and optionally syncs across devices
-with Google sign-in.
+browser, installs to your home screen as a Progressive Web App (or as a native
+Android/iOS app), and optionally syncs across devices with Google sign-in.
 
 - **Local-first** — your habits live in the browser/device and work with zero setup or network.
 - **Optional cloud sync** — sign in with Google to back up and sync across devices (powered by [Convex](https://convex.dev)).
+- **Installable PWA** — add it to your home screen from the browser; no app store or sideloading needed, and it opens offline.
 - **Cross-platform** — one React codebase ships to web (GitHub Pages) and native mobile via [Capacitor](https://capacitorjs.com).
 - **Light & dark** — follows your system theme automatically.
 
@@ -42,6 +45,16 @@ Light theme is supported too (the app follows your system setting):
 - **Custom color & icon** — pick from a palette and search hundreds of [Lucide](https://lucide.dev) icons per habit.
 - **Offline-friendly sync** — when signed in, taps are buffered and replayed once the connection/session is restored, so the UI never blocks on "Checking session…".
 
+## Install on your phone
+
+Open **https://atulpatildbz.github.io/Habitool/** on your phone, then:
+
+- **Android (Chrome):** tap the **⋮** menu → **Install app** (or **Add to Home screen**).
+- **iPhone/iPad (Safari):** tap **Share** → **Add to Home Screen**.
+
+It launches full-screen like a native app, works offline, and updates itself in the
+background whenever a new version is deployed (the next launch picks it up).
+
 ## How to use
 
 1. **Add a habit** — click the **+** in the top-right. Give it a name, pick a color and icon, then **Create Habit**.
@@ -66,6 +79,7 @@ Light theme is supported too (the app follows your system setting):
 - **Sync:** [Convex](https://convex.dev) holds `habits` and `logs` tables keyed by user. A hybrid provider serves cached cloud data instantly on launch and buffers/replays edits across the auth handshake (`src/hooks/HabitContext.tsx`).
 - **Auth:** Google sign-in via [`@convex-dev/auth`](https://labs.convex.dev/auth). Web uses a standard OAuth redirect; native apps use the system browser + a deep link (`habitool://auth`).
 - **Access control:** a DB-backed email allowlist is enforced in Convex before a session is created (see [Email Allowlist](#email-allowlist-db-backed)).
+- **PWA:** [`vite-plugin-pwa`](https://vite-pwa-org.netlify.app/) generates the web manifest and a Workbox service worker that precaches the app shell. It is disabled for Capacitor builds (`VITE_BASE_PATH=./`), which already ship their assets.
 - **Mobile:** [Capacitor](https://capacitorjs.com) wraps the web build into native Android/iOS shells.
 
 ---

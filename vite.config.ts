@@ -2,12 +2,61 @@ import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig, loadEnv} from 'vite';
+import {VitePWA} from 'vite-plugin-pwa';
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
+  const base = env.VITE_BASE_PATH || '/Habitool/';
+  // Capacitor builds use a relative base and ship assets inside the native app,
+  // so a service worker would only add staleness there.
+  const isNativeBuild = base === './';
+
   return {
-    base: env.VITE_BASE_PATH || '/Habitool/',
-    plugins: [react(), tailwindcss()],
+    base,
+    plugins: [
+      react(),
+      tailwindcss(),
+      VitePWA({
+        disable: isNativeBuild,
+        registerType: 'autoUpdate',
+        includeAssets: ['favicon.png', 'apple-touch-icon.png'],
+        manifest: {
+          id: base,
+          name: 'Habitool',
+          short_name: 'Habitool',
+          description: 'A fast, local-first habit tracker.',
+          start_url: base,
+          scope: base,
+          display: 'standalone',
+          orientation: 'portrait',
+          background_color: '#09090b',
+          theme_color: '#09090b',
+          icons: [
+            {src: 'pwa-192.png', sizes: '192x192', type: 'image/png'},
+            {src: 'icon.png', sizes: '512x512', type: 'image/png'},
+            {src: 'pwa-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable'},
+          ],
+        },
+        workbox: {
+          globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+          // The lucide icon set makes the main chunk large; precache it anyway so the app opens offline.
+          maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
+          navigateFallback: 'index.html',
+          runtimeCaching: [
+            {
+              urlPattern: ({url}) => url.origin === 'https://fonts.googleapis.com' || url.origin === 'https://fonts.gstatic.com',
+              handler: 'StaleWhileRevalidate',
+              options: {cacheName: 'google-fonts', expiration: {maxEntries: 20}},
+            },
+            {
+              urlPattern: ({url}) => url.origin === 'https://unpkg.com',
+              handler: 'CacheFirst',
+              options: {cacheName: 'icon-tags', expiration: {maxEntries: 5}},
+            },
+          ],
+        },
+      }),
+    ],
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
     },
@@ -18,7 +67,7 @@ export default defineConfig(({mode}) => {
     },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
-      // Do not modifyâfile watching is disabled to prevent flickering during agent edits.
+      // Do not modify; file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',
     },
   };
