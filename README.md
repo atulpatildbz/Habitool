@@ -1,16 +1,14 @@
 # Habitool
 
-A fast, local-first habit and workout tracker. Build streaks, log daily progress,
-follow a flexible three-path strength program, and review both habit and training
-history. It works fully offline in the browser, installs as a native Android/iOS app,
-and optionally syncs across devices with Google sign-in.
+A fast, local-first habit tracker. Build streaks, log daily progress, and watch a
+GitHub-style contribution graph fill in for every habit. Works fully offline in the
+browser, installs as a native Android/iOS app, and optionally syncs across devices
+with Google sign-in.
 
 - **Local-first** — your habits live in the browser/device and work with zero setup or network.
 - **Optional cloud sync** — sign in with Google to back up and sync across devices (powered by [Convex](https://convex.dev)).
 - **Cross-platform** — one React codebase ships to web (GitHub Pages) and native mobile via [Capacitor](https://capacitorjs.com).
 - **Light & dark** — follows your system theme automatically.
-- **Separate Workout surface** — switch between Habits and Workout without disturbing the existing habit workflow.
-- **Three paths every plan day** — choose a full session, a 20-minute session, or exercise snacks only.
 
 ---
 
@@ -42,11 +40,7 @@ Light theme is supported too (the app follows your system setting):
 - **Calendar & statistics** — tap any habit to open a month calendar plus stats: current/longest streak, week/month/year completion rate, total days, perfect weeks, and your best day of the week.
 - **Backfill & edit history** — toggle or set a value on any past date directly from the calendar or graph.
 - **Custom color & icon** — pick from a palette and search hundreds of [Lucide](https://lucide.dev) icons per habit.
-- **Offline-friendly sync** — when signed in, cached data remains visible during session refresh and changes are synchronized through Convex when available.
-- **Today's workout** — choose Full, 20 min, or Snacks-only while retaining any sets already logged when switching paths.
-- **Detailed training log** — record each set with reps or duration, optional load, stored kg/lb unit, exercise and day notes, and explicit completed/skipped state.
-- **Completion-driven sequence** — finishing or skipping advances the seven-day plan once; a second plan day cannot start on the same local date.
-- **Workout history and plan** — review weekly active days/completed sets, calendar details, and the read-only seven-day prescription.
+- **Offline-friendly sync** — when signed in, taps are buffered and replayed once the connection/session is restored, so the UI never blocks on "Checking session…".
 
 ## How to use
 
@@ -59,21 +53,17 @@ Light theme is supported too (the app follows your system setting):
 4. **Edit history** — tap a cell in the graph (or open the calendar) to mark/unmark any past day.
 5. **See your stats** — click a habit card to open its calendar and statistics for the selected month.
 6. **Edit or delete** — use the **⋮** menu on a habit card.
-7. **Track a workout** — use the global **Workout** switch, choose your starting plan day on first use, then select **Full**, **20 min**, or **Snacks-only**.
-8. **Log training** — enter reps or seconds for each set, add optional load and notes, and explicitly complete or skip prescribed items before finishing the day.
-9. **Review training** — Workout's **History** view shows weekly totals and date details; **Plan** browses all seven days without modifying history.
-10. **Sync (optional)** — click **Sign in** and authenticate with Google to back up and sync data across devices. Without sign-in, everything stays on the device.
+7. **Sync (optional)** — click **Sign in** and authenticate with Google to back up and sync your habits across devices. Without sign-in, everything stays on the device.
 
-> **Local-only mode:** if no `VITE_CONVEX_URL` is configured, the app still runs fully — it hides sign-in and stores habits plus workout state locally. Cloud-mode writes use best-effort synchronization; there is no durable offline mutation queue in this MVP.
+> **Local-only mode:** if no `VITE_CONVEX_URL` is configured, the app still runs fully — it just hides sign-in and keeps all data in local storage.
 
 ---
 
 ## How it works
 
 - **Frontend:** React 19 + Vite + Tailwind CSS v4, with [Lucide](https://lucide.dev) icons and [Motion](https://motion.dev) for animation.
-- **Storage:** habits/logs use the existing local keys; normalized workout state uses the versioned `habitool:workout:local:v1` envelope, with an in-memory fallback when storage is unavailable.
-- **Program definition:** the official program is a runtime-validated, versioned JSON file at `src/workout/programs/weekly-hypertrophy.v1.json`. Released versions should remain immutable; add a new JSON version and update `catalog.ts` when replacing the program so historical day snapshots stay exact.
-- **Sync:** [Convex](https://convex.dev) holds habit data plus normalized workout settings, sequences, days, items, sets, and personal exercises. Stable client IDs and item-level writes allow independent set edits, while atomic finalization advances a sequence only once.
+- **Storage:** habits and logs are persisted in `localStorage` (`habits` / `habitLogs` keys), with an in-memory fallback when storage is unavailable.
+- **Sync:** [Convex](https://convex.dev) holds `habits` and `logs` tables keyed by user. A hybrid provider serves cached cloud data instantly on launch and buffers/replays edits across the auth handshake (`src/hooks/HabitContext.tsx`).
 - **Auth:** Google sign-in via [`@convex-dev/auth`](https://labs.convex.dev/auth). Web uses a standard OAuth redirect; native apps use the system browser + a deep link (`habitool://auth`).
 - **Access control:** a DB-backed email allowlist is enforced in Convex before a session is created (see [Email Allowlist](#email-allowlist-db-backed)).
 - **Mobile:** [Capacitor](https://capacitorjs.com) wraps the web build into native Android/iOS shells.
@@ -104,19 +94,6 @@ The app runs at `http://localhost:3000/Habitool/`.
 - Unit tests (Vitest): `npm test`
 - End-to-end tests (Playwright, local-only mode): `npm run test:e2e`
 - Type-check: `npm run lint`
-- Convex schema/code generation: `npx convex codegen`
-
-Playwright requires its browser binary after a fresh dependency install: `npx playwright install chromium`.
-
-## Editing the workout program
-
-1. Copy `src/workout/programs/weekly-hypertrophy.v1.json` to a new versioned file rather than rewriting a released version.
-2. Keep stable exercise IDs for renamed exercises so prior performance remains connected.
-3. Preserve exactly seven ordered days and the `full`, `short`, and `snacks` paths. Each path prescription carries its own `section` (`main` or `snack`) and optional `required` override.
-4. Update `src/workout/programs/catalog.ts` to point to the new file.
-5. Run `npm test` and `npm run lint`; the runtime validator rejects broken exercise references and invalid targets.
-
-Existing workout days retain complete plan-day snapshots, so a future program version cannot rewrite history.
 
 ## Convex Auth Environment (Backend)
 
