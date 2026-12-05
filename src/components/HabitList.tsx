@@ -85,6 +85,15 @@ export function HabitList() {
         )}
       </div>
 
+      <a
+        href="https://atulpatildbz.github.io/Habitool/privacy.html"
+        target="_blank"
+        rel="noopener noreferrer"
+        className="self-center text-xs text-zinc-400 dark:text-zinc-500 underline-offset-2 hover:underline"
+      >
+        Privacy policy
+      </a>
+
       <div
         className="fixed left-1/2 -translate-x-1/2 z-40"
         style={{ bottom: 'calc(env(safe-area-inset-bottom) + 12px)' }}
