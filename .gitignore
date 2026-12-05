@@ -9,3 +9,8 @@ coverage/
 playwright-report/
 test-results/
 playwright/.cache/
+
+# Android release signing (never commit)
+keystore.properties
+*.jks
+*.keystore

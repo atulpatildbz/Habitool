@@ -33,19 +33,8 @@ function extractErrorText(error: unknown): string {
 export function AuthButton() {
   const convexUrl = import.meta.env.VITE_CONVEX_URL;
 
-  if (!convexUrl) {
-    return (
-      <button
-        disabled
-        className="inline-flex items-center gap-2 px-3 py-2 rounded-full bg-zinc-100 dark:bg-zinc-800 text-zinc-400 cursor-not-allowed text-xs sm:text-sm font-medium"
-        title="Set VITE_CONVEX_URL in .env.local to enable sign-in"
-        aria-label="Auth setup required"
-      >
-        <LogIn size={16} />
-        <span className="hidden sm:inline">Auth Disabled</span>
-      </button>
-    );
-  }
+  // Local-only builds (e.g. the Play Store release) ship without a backend, so there is nothing to sign in to.
+  if (!convexUrl) return null;
 
   if (isNativeApp()) {
     return <NativeSyncButton />;

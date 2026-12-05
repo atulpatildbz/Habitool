@@ -26,6 +26,7 @@
     "cap:open:ios": "npx cap open ios",
     "android:devices": "adb devices",
     "android:build:debug": "npm run cap:android && ./scripts/android-build-debug.sh",
+    "android:bundle:release": "VITE_CONVEX_URL= npm run cap:android && ./scripts/android-build-debug.sh bundleRelease",
     "android:install:debug": "adb wait-for-device && adb install -r android/app/build/outputs/apk/debug/app-debug.apk",
     "android:launch": "adb shell monkey -p com.habitool.app -c android.intent.category.LAUNCHER 1",
     "android:run:debug": "npm run android:build:debug && npm run android:install:debug && npm run android:launch",

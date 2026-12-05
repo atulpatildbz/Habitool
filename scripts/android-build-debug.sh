@@ -87,4 +87,5 @@ echo "Using JAVA_HOME=${JAVA_HOME}"
 java -version
 
 cd android
-./gradlew assembleDebug
+# Gradle task defaults to a debug APK; pass e.g. bundleRelease for a Play upload.
+./gradlew "${1:-assembleDebug}"
