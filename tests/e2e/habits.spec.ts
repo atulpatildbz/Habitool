@@ -146,3 +146,24 @@ test("toggles between year and recent-day graph views", async ({ page }) => {
   await page.getByRole("button", { name: "Year", exact: true }).click();
   await expect(viewButton).toContainText("Year View");
 });
+
+test("blocks the page behind an open dialog even where the overlay doesn't reach", async ({ page }) => {
+  await gotoApp(page);
+  await createHabit(page, "Journal");
+
+  const toggle = await page.getByRole("button", { name: "Toggle Journal for today" }).boundingBox();
+  const viewOptions = await page.getByRole("button", { name: "Open view options" }).boundingBox();
+  await page.addStyleTag({ content: ".fixed.inset-0 { display: none !important; }" });
+
+  for (const box of [toggle!, viewOptions!]) {
+    await page.getByRole("heading", { name: "Journal" }).click();
+    const dialog = page.getByRole("dialog", { name: "Track Journal" });
+    await expect(dialog).toBeVisible();
+
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(dialog).toHaveCount(0);
+  }
+
+  await expect(page.locator(`button[title="${todayLabel()}: 0 / 1"]`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Last X Days" })).toHaveCount(0);
+});
