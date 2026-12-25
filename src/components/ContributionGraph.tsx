@@ -30,8 +30,8 @@ const whenIdle = (callback: () => void) => {
 
 /**
  * A year is 371 buttons, too many to build for every habit before the first paint. Each graph
- * starts as a picture that looks the same (YearPicture), and gets its buttons when it is near the
- * screen and the browser is idle, or right away if a pointer reaches it first.
+ * starts as a picture that looks the same (YearPicture), and has its buttons only while it is near
+ * the screen: once the browser is idle, or right away if a pointer reaches it first.
  */
 export const ContributionGraph = memo(function ContributionGraph({ habit, logs, onToggleDate }: ContributionGraphProps) {
   const year = useYear();
@@ -49,21 +49,24 @@ export const ContributionGraph = memo(function ContributionGraph({ habit, logs, 
   }, []);
 
   useEffect(() => {
-    if (hasButtons) return;
     let cancelIdle: (() => void) | undefined;
-    // One screen of margin, so buttons are there before scrolling or keyboard focus arrives.
+    // Half a screen of margin, so buttons are there before scrolling or keyboard focus arrives.
     const observer = new IntersectionObserver((entries) => {
       cancelIdle?.();
-      cancelIdle = entries[entries.length - 1].isIntersecting
-        ? whenIdle(() => startTransition(() => setHasButtons(true)))
-        : undefined;
-    }, { rootMargin: '100% 0px' });
+      cancelIdle = undefined;
+      if (entries[entries.length - 1].isIntersecting) {
+        cancelIdle = whenIdle(() => startTransition(() => setHasButtons(true)));
+      } else if (!scrollRef.current?.contains(document.activeElement)) {
+        // Every element left on the page makes dialogs and menus slower to open.
+        startTransition(() => setHasButtons(false));
+      }
+    }, { rootMargin: '50% 0px' });
     observer.observe(scrollRef.current!);
     return () => {
       observer.disconnect();
       cancelIdle?.();
     };
-  }, [hasButtons]);
+  }, []);
 
   const graph = { habit, logs, year, createdAtTime };
 

@@ -61,6 +61,18 @@ describe('ContributionGraph', () => {
     expect(dayButtons()).toHaveLength(0);
   });
 
+  it('goes back to a picture when it scrolls away, unless focus is inside', () => {
+    showButtons();
+    act(() => screen.getByTitle('Mar 11, 2026: 1 / 2').focus());
+    act(() => scrollNear(false));
+    expect(dayButtons()).toHaveLength(371);
+
+    act(() => (document.activeElement as HTMLElement).blur());
+    act(() => scrollNear(false));
+    expect(dayButtons()).toHaveLength(0);
+    expect(document.querySelector('svg')).toBeTruthy();
+  });
+
   it('gets its buttons right away when a pointer reaches the picture', () => {
     fireEvent.pointerEnter(document.querySelector('svg')!.parentElement!);
     expect(dayButtons()).toHaveLength(371);
