@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig, loadEnv} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
+import {iconNodes} from './icon-nodes-plugin';
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
@@ -16,6 +17,7 @@ export default defineConfig(({mode}) => {
     plugins: [
       react(),
       tailwindcss(),
+      iconNodes(),
       VitePWA({
         disable: isNativeBuild,
         registerType: 'autoUpdate',
@@ -38,8 +40,8 @@ export default defineConfig(({mode}) => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
-          // The lucide icon set makes the main chunk large; precache it anyway so the app opens offline.
+          // json is the lucide icon set: large, but precached so habit icons and the icon picker work offline.
+          globPatterns: ['**/*.{js,json,css,html,png,svg,woff2}'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           navigateFallback: 'index.html',
           runtimeCaching: [

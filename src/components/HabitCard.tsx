@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useState } from 'react';
-import { Trash2, Check, Flame, Pencil, EllipsisVertical, icons } from 'lucide-react';
+import { Trash2, Check, Flame, Pencil, EllipsisVertical } from 'lucide-react';
 import { format } from 'date-fns';
 import { cn } from '../lib/utils';
 import { calculateStreaks } from '../lib/streaks';
@@ -7,6 +7,7 @@ import { Habit, HabitLog } from '../hooks/useHabits';
 import { ContributionGraph } from './ContributionGraph';
 import { RecentDaysGraph } from './RecentDaysGraph';
 import { CalendarView } from './CalendarView';
+import { HabitIcon } from './HabitIcon';
 import { HabitStats } from './HabitStats';
 import { Dialog, DialogContent, DialogTrigger, DialogTitle } from './ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
@@ -51,7 +52,6 @@ export const HabitCard = memo(function HabitCard({
   const todayVal = logs[format(new Date(), 'yyyy-MM-dd')] || 0;
   const isCompletedToday = todayVal >= habitTarget;
   const streaks = useMemo(() => calculateStreaks(logs, habitTarget), [logs, habitTarget]);
-  const IconComponent = icons[habit.icon as keyof typeof icons] || icons.Activity;
 
   const onToggleDate = useCallback(
     (date: Date) => toggleHabitDate(habit.id, date, habitTarget),
@@ -82,7 +82,7 @@ export const HabitCard = memo(function HabitCard({
                   color: habit.color 
                 }}
               >
-                <IconComponent className="w-5 h-5 sm:w-6 sm:h-6" />
+                <HabitIcon name={habit.icon} className="w-5 h-5 sm:w-6 sm:h-6" />
               </div>
               <div className="flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-3 min-w-0">
                 <h2 className="text-lg sm:text-xl font-semibold text-zinc-900 dark:text-zinc-100 truncate">
