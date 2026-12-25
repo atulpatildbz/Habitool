@@ -11,11 +11,12 @@ let toggled: string[];
 const onToggleDate = (date: Date) => toggled.push(format(date, 'yyyy-MM-dd'));
 
 // jsdom has no layout, so the graph's top-left corner is at 0,0. Cells are 12px, 16px apart.
-const clickAt = (x: number, y: number, downX = x, downY = y) => {
+const clickAt = (x: number, y: number, downX = x, downY = y, pointerType = 'mouse') => {
   const surface = document.querySelector('svg')!.parentElement!;
-  fireEvent.pointerDown(surface, { clientX: downX, clientY: downY });
-  fireEvent.click(surface, { clientX: x, clientY: y });
+  fireEvent.pointerDown(surface, { clientX: downX, clientY: downY, pointerType });
+  fireEvent.click(surface, { clientX: Math.round(x), clientY: Math.round(y) });
 };
+const touchAt = (x: number, y: number, downX = x, downY = y) => clickAt(x, y, downX, downY, 'touch');
 const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
 const focusedDay = () => document.activeElement!.getAttribute('title');
 
@@ -39,12 +40,32 @@ describe('ContributionGraph', () => {
     expect(toggled).toEqual(['2026-03-11', '2026-03-07', '2025-03-09']);
   });
 
-  it('ignores gaps, future days and presses that end on another day', () => {
+  it('ignores mouse clicks in gaps or on future days, and presses that end on another day', () => {
     clickAt(51 * 16 + 14, 6);
     clickAt(51 * 16 + 6, 14);
     clickAt(52 * 16 + 6, 4 * 16 + 6);
     clickAt(50 * 16 + 6, 6, 51 * 16 + 6, 6);
     expect(toggled).toEqual([]);
+  });
+
+  it('gives a touch in a gap to the nearest day', () => {
+    touchAt(50 * 16 + 13.6, 6);
+    touchAt(50 * 16 + 14.4, 6);
+    touchAt(50 * 16 + 6, 13.6);
+    touchAt(50 * 16 + 6, 14.4);
+    touchAt(-8, -8);
+    expect(toggled).toEqual(['2026-02-22', '2026-03-01', '2026-02-22', '2026-02-23', '2025-03-09']);
+  });
+
+  it('never gives a touch to a future day, a far away day or a day the finger slid off', () => {
+    touchAt(52 * 16 + 6, 3 * 16 + 13); // today's half of the gap
+    expect(toggled).toEqual(['2026-03-11']);
+    touchAt(52 * 16 + 6, 3 * 16 + 15); // the future day's half
+    touchAt(52 * 16 + 6, 6 * 16 + 14);
+    touchAt(6, -10);
+    touchAt(-10, 6);
+    touchAt(50 * 16 + 18, 6, 50 * 16 + 6, 6);
+    expect(toggled).toEqual(['2026-03-11']);
   });
 
   it('moves focus by day and week with the arrow keys and stops at today', () => {

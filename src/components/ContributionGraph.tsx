@@ -10,7 +10,9 @@ interface ContributionGraphProps {
 }
 
 const CELL = 12;
-const PITCH = 16; // cell + 4px gap
+const GAP = 4;
+const PITCH = CELL + GAP;
+const TOUCH_MARGIN = 9; // px around the graph where a touch still counts
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const ARROWS: Record<string, number> = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 };
@@ -32,11 +34,24 @@ const pointIn = (e: MouseEvent) => {
   return { x: e.clientX - rect.left, y: e.clientY - rect.top };
 };
 
-/** The day drawn under the pointer, or -1 for the gaps between cells and for future days. */
-const cellAt = (e: MouseEvent, todayIndex: number) => {
+const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), max);
+
+/**
+ * The day a press lands on, or -1 for none. Future days never count.
+ * A mouse must be on the cell itself. A finger is wider than a cell, so a touch in a gap or just
+ * outside the graph takes the nearest day, as browsers do for touches between small buttons.
+ */
+const pressedDay = (e: PointerEvent, weekCount: number, todayIndex: number) => {
   const { x, y } = pointIn(e);
-  if (x < 0 || y < 0 || y >= 7 * PITCH || x % PITCH >= CELL || y % PITCH >= CELL) return -1;
-  const index = Math.floor(x / PITCH) * 7 + Math.floor(y / PITCH);
+  const width = weekCount * PITCH - GAP;
+  const height = 7 * PITCH - GAP;
+  const isTouch = e.pointerType === 'touch';
+  const margin = isTouch ? TOUCH_MARGIN : 0;
+  if (x < -margin || y < -margin || x >= width + margin || y >= height + margin) return -1;
+  if (!isTouch && (x % PITCH >= CELL || y % PITCH >= CELL)) return -1;
+  const week = Math.floor((clamp(x, width) + GAP / 2) / PITCH);
+  const weekday = Math.floor((clamp(y, height) + GAP / 2) / PITCH);
+  const index = week * 7 + weekday;
   return index <= todayIndex ? index : -1;
 };
 
@@ -50,7 +65,7 @@ export const ContributionGraph = memo(function ContributionGraph({ habit, logs, 
   const scrollRef = useRef<HTMLDivElement>(null);
   const dayButtonRef = useRef<HTMLButtonElement>(null);
   const focusDayButton = useRef(false);
-  const pressedIndex = useRef(-1);
+  const pressed = useRef({ index: -1, slop: 0 });
   const [hoverIndex, setHoverIndex] = useState(-1);
   // Kept as a time, not an index, so it stays on the same day when the year moves on. null = today.
   const [selectedTime, setSelectedTime] = useState<number | null>(null);
@@ -118,18 +133,25 @@ export const ContributionGraph = memo(function ContributionGraph({ habit, logs, 
   };
 
   const handlePointerMove = (e: PointerEvent) => {
-    if (e.pointerType !== 'touch') setHoverIndex(cellAt(e, todayIndex));
+    if (e.pointerType !== 'touch') setHoverIndex(pressedDay(e, weekCount, todayIndex));
+  };
+
+  const handlePointerDown = (e: PointerEvent) => {
+    // Browsers round click coordinates to whole pixels, so allow 1px more than the day's own area.
+    const slop = (e.pointerType === 'touch' ? GAP / 2 : 0) + 1;
+    pressed.current = { index: pressedDay(e, weekCount, todayIndex), slop };
   };
 
   const handleClick = (e: MouseEvent) => {
     // Like a button, only count a press that starts and ends on the same day.
-    const index = pressedIndex.current;
+    const { index, slop } = pressed.current;
     if (index === -1) return;
     const { x, y } = pointIn(e);
     const { left, top } = cellPosition(index);
-    // Browsers round click coordinates to whole pixels, so allow 1px around the cell.
-    const isOver = (pos: number, start: number) => pos >= start - 1 && pos <= start + CELL + 1;
-    if (isOver(x, left) && isOver(y, top)) onToggleDate(days[index].day);
+    const isOver = (pos: number, start: number) => pos >= start - slop && pos <= start + CELL + slop;
+    if (isOver(clamp(x, weekCount * PITCH - GAP), left) && isOver(clamp(y, 7 * PITCH - GAP), top)) {
+      onToggleDate(days[index].day);
+    }
   };
 
   const renderStep = ({ by, label }: { by: number; label: string }) => (
@@ -149,7 +171,7 @@ export const ContributionGraph = memo(function ContributionGraph({ habit, logs, 
 
   return (
     <div ref={scrollRef} className="flex flex-col gap-2 overflow-x-auto pb-4 scrollbar-hide">
-      <div className="relative shrink-0 text-[10px] text-zinc-500 h-4" style={{ width: 32 + weekCount * PITCH - 4 }}>
+      <div className="relative shrink-0 text-[10px] text-zinc-500 h-4" style={{ width: 32 + weekCount * PITCH - GAP }}>
         {months.map(({ week, label }) => (
           <span key={week} className="absolute whitespace-nowrap" style={{ left: 32 + week * PITCH }}>{label}</span>
         ))}
@@ -166,17 +188,19 @@ export const ContributionGraph = memo(function ContributionGraph({ habit, logs, 
           <div
             onPointerMove={handlePointerMove}
             onPointerLeave={() => setHoverIndex(-1)}
-            onPointerDown={(e) => { pressedIndex.current = cellAt(e, todayIndex); }}
+            onPointerDown={handlePointerDown}
             onClick={handleClick}
             className="[-webkit-tap-highlight-color:transparent]"
           >
-            <svg width={weekCount * PITCH - 4} height={7 * PITCH - 4} aria-hidden="true" className="block fill-none">
+            <svg width={weekCount * PITCH - GAP} height={7 * PITCH - GAP} aria-hidden="true" className="block fill-none">
               <path d={empty} className="fill-zinc-100 dark:fill-zinc-800" />
               <path d={beforeCreation} className="fill-zinc-100/50 dark:fill-zinc-800/30" />
               {filled.map(([opacity, d]) => (
                 <path key={opacity} d={d} opacity={opacity} style={{ fill: habit.color }} />
               ))}
             </svg>
+            {/* Catches touches just outside the graph. The right side has only 4px before it scrolls. */}
+            <div className="absolute -inset-y-[9px] -left-[9px] -right-1" />
             {hoverIndex !== -1 && (
               <div
                 aria-hidden="true"
