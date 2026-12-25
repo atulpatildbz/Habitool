@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { eachDayOfInterval, endOfWeek, format, startOfDay, startOfWeek, subDays } from 'date-fns';
+import { eachDayOfInterval, endOfWeek, format, isSameDay, startOfDay, startOfWeek, subDays } from 'date-fns';
 
 function buildYear(today: Date) {
   // 52 weeks = 364 days. Let's start 364 days ago.
@@ -9,27 +9,27 @@ function buildYear(today: Date) {
     time: day.getTime(),
     dateStr: format(day, 'yyyy-MM-dd'),
     label: format(day, 'MMM d, yyyy'),
+    isToday: isSameDay(day, today),
+    isFutureDate: day > today,
   }));
 
+  const weeks: (typeof days)[] = [];
   // The first week that starts in a new month carries that month's name.
   const months: { week: number; label: string }[] = [];
   for (let i = 0; i < days.length; i += 7) {
     if (i === 0 || days[i].day.getMonth() !== days[i - 7].day.getMonth()) {
-      months.push({ week: i / 7, label: format(days[i].day, 'MMM') });
+      months.push({ week: weeks.length, label: format(days[i].day, 'MMM') });
     }
+    weeks.push(days.slice(i, i + 7));
   }
 
-  return {
-    /** Every day in the graph, week by week, including the rest of the current week. */
-    days,
-    months,
-    weekCount: days.length / 7,
-    todayIndex: 364 + today.getDay(),
-  };
+  return { weeks, months };
 }
 
+export type Year = ReturnType<typeof buildYear>;
+
 let builtFor = NaN;
-let year: ReturnType<typeof buildYear>;
+let year: Year;
 
 /** The table shared by all year graphs. Rebuilt only when the local day (or time zone) changes. */
 export function getYear() {

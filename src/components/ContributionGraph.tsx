@@ -1,6 +1,7 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, KeyboardEvent, MouseEvent, PointerEvent } from 'react';
+import { memo, startTransition, useEffect, useMemo, useRef, useState, KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
 import { cn } from '../lib/utils';
-import { useYear } from '../lib/yearDays';
+import { useYear, Year } from '../lib/yearDays';
 import { Habit } from '../hooks/useHabits';
 
 interface ContributionGraphProps {
@@ -12,64 +13,31 @@ interface ContributionGraphProps {
 const CELL = 12;
 const GAP = 4;
 const PITCH = CELL + GAP;
-const TOUCH_MARGIN = 9; // px around the graph where a touch still counts
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-
 const ARROWS: Record<string, number> = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 };
-const BACK_STEPS = [{ by: -7, label: 'Previous week' }, { by: -1, label: 'Previous day' }];
-const FORWARD_STEPS = [{ by: 1, label: 'Next day' }, { by: 7, label: 'Next week' }];
-
-const cellPosition = (index: number) => ({ left: Math.floor(index / 7) * PITCH, top: (index % 7) * PITCH });
 
 const opacityFor = (val: number, target: number) => (val >= target ? 1 : Math.max(0.3, val / target));
 
-/** A 12px square with 3px rounded corners. */
-const cellPath = (index: number) => {
-  const { left, top } = cellPosition(index);
-  return `M${left + 3} ${top}h6a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z`;
-};
-
-const pointIn = (e: MouseEvent) => {
-  const rect = e.currentTarget.getBoundingClientRect();
-  return { x: e.clientX - rect.left, y: e.clientY - rect.top };
-};
-
-const clamp = (value: number, max: number) => Math.min(Math.max(value, 0), max);
-
-/**
- * The day a press lands on, or -1 for none. Future days never count.
- * A mouse must be on the cell itself. A finger is wider than a cell, so a touch in a gap or just
- * outside the graph takes the nearest day, as browsers do for touches between small buttons.
- */
-const pressedDay = (e: PointerEvent, weekCount: number, todayIndex: number) => {
-  const { x, y } = pointIn(e);
-  const width = weekCount * PITCH - GAP;
-  const height = 7 * PITCH - GAP;
-  const isTouch = e.pointerType === 'touch';
-  const margin = isTouch ? TOUCH_MARGIN : 0;
-  if (x < -margin || y < -margin || x >= width + margin || y >= height + margin) return -1;
-  if (!isTouch && (x % PITCH >= CELL || y % PITCH >= CELL)) return -1;
-  const week = Math.floor((clamp(x, width) + GAP / 2) / PITCH);
-  const weekday = Math.floor((clamp(y, height) + GAP / 2) / PITCH);
-  const index = week * 7 + weekday;
-  return index <= todayIndex ? index : -1;
+/** Runs when the browser is idle. Safari has no requestIdleCallback, so it gets a short delay. */
+const whenIdle = (callback: () => void) => {
+  if (!window.requestIdleCallback) {
+    const timer = setTimeout(callback, 200);
+    return () => clearTimeout(timer);
+  }
+  const handle = requestIdleCallback(callback, { timeout: 1000 });
+  return () => cancelIdleCallback(handle);
 };
 
 /**
- * The year is one SVG with one path per distinct fill, because a button per day (371 per habit)
- * made long lists slow. Pointers are mapped to a day by position. Keyboard and screen reader users
- * get one real button that sits on the selected day and moves with the arrow keys or step buttons.
+ * A year is 371 buttons, too many to build for every habit before the first paint. Each graph
+ * starts as a picture that looks the same (YearPicture), and gets its buttons when it is near the
+ * screen and the browser is idle, or right away if a pointer reaches it first.
  */
 export const ContributionGraph = memo(function ContributionGraph({ habit, logs, onToggleDate }: ContributionGraphProps) {
-  const { days, months, weekCount, todayIndex } = useYear();
+  const year = useYear();
   const scrollRef = useRef<HTMLDivElement>(null);
-  const dayButtonRef = useRef<HTMLButtonElement>(null);
-  const focusDayButton = useRef(false);
-  const pressed = useRef({ index: -1, slop: 0 });
-  const [hoverIndex, setHoverIndex] = useState(-1);
-  // Kept as a time, not an index, so it stays on the same day when the year moves on. null = today.
-  const [selectedTime, setSelectedTime] = useState<number | null>(null);
-  const [announcement, setAnnouncement] = useState('');
+  const [hasButtons, setHasButtons] = useState(false);
+  const createdAtTime = useMemo(() => new Date(habit.createdAt).getTime(), [habit.createdAt]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -80,99 +48,29 @@ export const ContributionGraph = memo(function ContributionGraph({ habit, logs, 
     return () => clearTimeout(timer);
   }, []);
 
-  const target = habit.target || 1;
-  const createdAtTime = useMemo(() => new Date(habit.createdAt).getTime(), [habit.createdAt]);
+  useEffect(() => {
+    if (hasButtons) return;
+    let cancelIdle: (() => void) | undefined;
+    // One screen of margin, so buttons are there before scrolling or keyboard focus arrives.
+    const observer = new IntersectionObserver((entries) => {
+      cancelIdle?.();
+      cancelIdle = entries[entries.length - 1].isIntersecting
+        ? whenIdle(() => startTransition(() => setHasButtons(true)))
+        : undefined;
+    }, { rootMargin: '100% 0px' });
+    observer.observe(scrollRef.current!);
+    return () => {
+      observer.disconnect();
+      cancelIdle?.();
+    };
+  }, [hasButtons]);
 
-  const valueOf = (index: number) => logs[days[index].dateStr] || 0;
-  const labelOf = (index: number) => `${days[index].label}: ${valueOf(index)} / ${target}`;
-
-  const { empty, beforeCreation, filled } = useMemo(() => {
-    let empty = '';
-    let beforeCreation = '';
-    const filled = new Map<number, string>(); // opacity -> path
-    for (let i = 0; i <= todayIndex; i++) {
-      const val = logs[days[i].dateStr] || 0;
-      if (val > 0) {
-        const opacity = opacityFor(val, target);
-        filled.set(opacity, (filled.get(opacity) ?? '') + cellPath(i));
-      } else if (days[i].time < createdAtTime) {
-        beforeCreation += cellPath(i);
-      } else {
-        empty += cellPath(i);
-      }
-    }
-    return { empty, beforeCreation, filled: [...filled] };
-  }, [days, todayIndex, logs, target, createdAtTime]);
-
-  const found = selectedTime === null ? -1 : days.findIndex((d) => d.time === selectedTime);
-  const selectedIndex = found === -1 ? todayIndex : found;
-  const canSelect = (index: number) => index >= 0 && index <= todayIndex;
-
-  // The day button is keyed by day, so arrow keys move focus to a new element. Screen readers
-  // announce that reliably, unlike a changed label on the element that already has focus.
-  useLayoutEffect(() => {
-    if (focusDayButton.current) dayButtonRef.current?.focus();
-    focusDayButton.current = false;
-  }, [selectedTime]);
-
-  const handleKeyDown = (e: KeyboardEvent) => {
-    if (!(e.key in ARROWS) || e.altKey || e.ctrlKey || e.metaKey) return;
-    e.preventDefault();
-    const next = selectedIndex + ARROWS[e.key];
-    if (!canSelect(next)) return;
-    focusDayButton.current = true;
-    setAnnouncement('');
-    setSelectedTime(days[next].time);
-  };
-
-  const step = (by: number) => {
-    const next = selectedIndex + by;
-    if (!canSelect(next)) return;
-    setSelectedTime(days[next].time);
-    setAnnouncement(`${labelOf(next)}, ${valueOf(next) >= target ? 'done' : 'not done'}`);
-  };
-
-  const handlePointerMove = (e: PointerEvent) => {
-    if (e.pointerType !== 'touch') setHoverIndex(pressedDay(e, weekCount, todayIndex));
-  };
-
-  const handlePointerDown = (e: PointerEvent) => {
-    // Browsers round click coordinates to whole pixels, so allow 1px more than the day's own area.
-    const slop = (e.pointerType === 'touch' ? GAP / 2 : 0) + 1;
-    pressed.current = { index: pressedDay(e, weekCount, todayIndex), slop };
-  };
-
-  const handleClick = (e: MouseEvent) => {
-    // Like a button, only count a press that starts and ends on the same day.
-    const { index, slop } = pressed.current;
-    if (index === -1) return;
-    const { x, y } = pointIn(e);
-    const { left, top } = cellPosition(index);
-    const isOver = (pos: number, start: number) => pos >= start - slop && pos <= start + CELL + slop;
-    if (isOver(clamp(x, weekCount * PITCH - GAP), left) && isOver(clamp(y, 7 * PITCH - GAP), top)) {
-      onToggleDate(days[index].day);
-    }
-  };
-
-  const renderStep = ({ by, label }: { by: number; label: string }) => (
-    <button
-      key={by}
-      type="button"
-      tabIndex={-1}
-      aria-disabled={!canSelect(selectedIndex + by)}
-      onClick={() => step(by)}
-      className="sr-only"
-    >
-      {label}
-    </button>
-  );
-
-  const hoverVal = hoverIndex === -1 ? 0 : valueOf(hoverIndex);
+  const graph = { habit, logs, year, createdAtTime };
 
   return (
     <div ref={scrollRef} className="flex flex-col gap-2 overflow-x-auto pb-4 scrollbar-hide">
-      <div className="relative shrink-0 text-[10px] text-zinc-500 h-4" style={{ width: 32 + weekCount * PITCH - GAP }}>
-        {months.map(({ week, label }) => (
+      <div className="relative shrink-0 text-[10px] text-zinc-500 h-4" style={{ width: 32 + year.weeks.length * PITCH - GAP }}>
+        {year.months.map(({ week, label }) => (
           <span key={week} className="absolute whitespace-nowrap" style={{ left: 32 + week * PITCH }}>{label}</span>
         ))}
       </div>
@@ -184,59 +82,105 @@ export const ContributionGraph = memo(function ContributionGraph({ habit, logs, 
           ))}
         </div>
 
-        <div className="relative shrink-0">
-          <div
-            onPointerMove={handlePointerMove}
-            onPointerLeave={() => setHoverIndex(-1)}
-            onPointerDown={handlePointerDown}
-            onClick={handleClick}
-            className="[-webkit-tap-highlight-color:transparent]"
-          >
-            <svg width={weekCount * PITCH - GAP} height={7 * PITCH - GAP} aria-hidden="true" className="block fill-none">
-              <path d={empty} className="fill-zinc-100 dark:fill-zinc-800" />
-              <path d={beforeCreation} className="fill-zinc-100/50 dark:fill-zinc-800/30" />
-              {filled.map(([opacity, d]) => (
-                <path key={opacity} d={d} opacity={opacity} style={{ fill: habit.color }} />
-              ))}
-            </svg>
-            {/* Catches touches just outside the graph. The right side has only 4px before it scrolls. */}
-            <div className="absolute -inset-y-[9px] -left-[9px] -right-1" />
-            {hoverIndex !== -1 && (
-              <div
-                aria-hidden="true"
-                title={labelOf(hoverIndex)}
-                className={cn(
-                  "absolute w-3 h-3 rounded-[3px] ring-2",
-                  hoverVal === 0 && "ring-zinc-300 dark:ring-zinc-600"
-                )}
-                style={{ ...cellPosition(hoverIndex), opacity: hoverVal > 0 ? opacityFor(hoverVal, target) : undefined }}
-              />
-            )}
-          </div>
-
-          {/* No pointer events: a tap near this button must go to the day under the finger. */}
-          <div
-            role="group"
-            aria-label={`${habit.name}, past year. Arrow keys move between days.`}
-            className="absolute w-3 h-3 pointer-events-none"
-            style={cellPosition(selectedIndex)}
-          >
-            {BACK_STEPS.map(renderStep)}
-            <button
-              key={days[selectedIndex].time}
-              ref={dayButtonRef}
-              type="button"
-              aria-pressed={valueOf(selectedIndex) >= target}
-              onKeyDown={handleKeyDown}
-              onClick={() => onToggleDate(days[selectedIndex].day)}
-              className="block w-3 h-3 rounded-[3px]"
-              title={labelOf(selectedIndex)}
-            />
-            {FORWARD_STEPS.map(renderStep)}
-            <span role="status" className="sr-only">{announcement}</span>
-          </div>
+        {/* A touch enters before it becomes a tap, so the tap already lands on a real button. */}
+        <div onPointerEnter={hasButtons ? undefined : () => flushSync(() => setHasButtons(true))}>
+          {hasButtons ? <DayButtons {...graph} onToggleDate={onToggleDate} /> : <YearPicture {...graph} />}
         </div>
       </div>
     </div>
   );
 });
+
+interface GraphProps extends Omit<ContributionGraphProps, 'onToggleDate'> {
+  year: Year;
+  createdAtTime: number;
+}
+
+/** Looks like DayButtons, but is one SVG with one path per distinct fill. */
+function YearPicture({ habit, logs, year, createdAtTime }: GraphProps) {
+  const target = habit.target || 1;
+  let empty = '';
+  let beforeCreation = '';
+  const filled = new Map<number, string>(); // opacity -> path
+
+  year.weeks.forEach((week, wIndex) => week.forEach(({ time, dateStr, isFutureDate }, dIndex) => {
+    if (isFutureDate) return;
+    const val = logs[dateStr] || 0;
+    // A 12px square with 3px rounded corners.
+    const cell = `M${wIndex * PITCH + 3} ${dIndex * PITCH}h6a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z`;
+    if (val > 0) {
+      const opacity = opacityFor(val, target);
+      filled.set(opacity, (filled.get(opacity) ?? '') + cell);
+    } else if (time < createdAtTime) {
+      beforeCreation += cell;
+    } else {
+      empty += cell;
+    }
+  }));
+
+  return (
+    <svg
+      width={year.weeks.length * PITCH - GAP}
+      height={7 * PITCH - GAP}
+      aria-hidden="true"
+      className="block fill-none pointer-events-none"
+    >
+      <path d={empty} className="fill-zinc-100 dark:fill-zinc-800" />
+      <path d={beforeCreation} className="fill-zinc-100/50 dark:fill-zinc-800/30" />
+      {[...filled].map(([opacity, d]) => (
+        <path key={opacity} d={d} opacity={opacity} style={{ fill: habit.color }} />
+      ))}
+    </svg>
+  );
+}
+
+function DayButtons({ habit, logs, year, createdAtTime, onToggleDate }: GraphProps & ContributionGraphProps) {
+  const target = habit.target || 1;
+
+  // Only today is a Tab stop; arrow keys reach the other days. Future days are disabled and come
+  // last, so leaving them out keeps every other day's position.
+  const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (!(e.key in ARROWS) || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    const buttons = [...e.currentTarget.querySelectorAll<HTMLButtonElement>('button:enabled')];
+    buttons[buttons.indexOf(e.target as HTMLButtonElement) + ARROWS[e.key]]?.focus();
+  };
+
+  return (
+    <div className="flex gap-1" onKeyDown={handleKeyDown}>
+      {year.weeks.map((week, wIndex) => (
+        <div key={wIndex} className="flex flex-col gap-1 shrink-0">
+          {week.map(({ day, time, dateStr, label, isFutureDate, isToday }, dIndex) => {
+            const val = logs[dateStr] || 0;
+            const isBeforeCreation = time < createdAtTime;
+
+            return (
+              <button
+                key={dIndex}
+                disabled={isFutureDate}
+                tabIndex={isToday ? 0 : -1}
+                aria-pressed={val >= target}
+                onClick={() => onToggleDate(day)}
+                className={cn(
+                  "w-3 h-3 rounded-[3px] transition-all duration-200",
+                  isFutureDate 
+                    ? "bg-transparent cursor-default" 
+                    : val > 0 
+                      ? "hover:ring-2 hover:ring-opacity-50 cursor-pointer"
+                      : isBeforeCreation
+                        ? "bg-zinc-100/50 dark:bg-zinc-800/30 cursor-pointer hover:ring-2 hover:ring-zinc-300 dark:hover:ring-zinc-600"
+                        : "bg-zinc-100 dark:bg-zinc-800 cursor-pointer hover:ring-2 hover:ring-zinc-300 dark:hover:ring-zinc-600"
+                )}
+                style={{
+                  backgroundColor: val > 0 ? habit.color : undefined,
+                  opacity: val > 0 ? opacityFor(val, target) : undefined,
+                }}
+                title={`${label}: ${val} / ${target}`}
+              />
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+}
