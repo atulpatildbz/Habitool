@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useConvexAuth } from 'convex/react';
 import { format } from 'date-fns';
 import { HabitContextType } from './types';
@@ -45,7 +45,17 @@ export function useCachedCloudHabits(): HabitContextType {
   const cloudReady = isAuthenticated && cloud.loaded;
 
   const [snapshot] = useState<Snapshot>(readSnapshot);
-  const [ops, setOps] = useState<BufferedOp[]>([]);
+  // `projected` is the snapshot with every buffered op applied. Each tap applies only its
+  // own op on top, so habits it doesn't touch keep their identity and don't re-render.
+  const [{ ops, projected }, setBuffer] = useState<{ ops: BufferedOp[]; projected: Snapshot }>({
+    ops: [],
+    projected: snapshot,
+  });
+  const record = (toOp: (current: Snapshot) => BufferedOp) =>
+    setBuffer((prev) => {
+      const op = toOp(prev.projected);
+      return { ops: [...prev.ops, op], projected: applyOps(prev.projected, [op]) };
+    });
 
   // Stable refs so effects can flush without re-subscribing to changing closures.
   const opsRef = useRef(ops);
@@ -82,8 +92,8 @@ export function useCachedCloudHabits(): HabitContextType {
     const pending = opsRef.current;
     if (pending.length === 0) return;
     replayOps(pending, cloudRef.current);
-    setOps([]);
-  }, [canWrite]);
+    setBuffer({ ops: [], projected: snapshot });
+  }, [canWrite, snapshot]);
 
   // Re-cache live cloud data so the next launch has a fresh snapshot to show.
   const lastWrittenRef = useRef('');
@@ -95,24 +105,24 @@ export function useCachedCloudHabits(): HabitContextType {
     storage.setItem(CLOUD_CACHE_KEY, serialized);
   }, [useLive, cloud.habits, cloud.logs]);
 
-  const projected = useMemo(() => applyOps(snapshot, ops), [snapshot, ops]);
   const view = useLive ? { habits: cloud.habits, logs: cloud.logs } : projected;
 
   // While authenticated, delegate straight to Convex (its own optimistic layer applies).
   // Otherwise record the intent so it shows immediately and replays later.
   const addHabit: HabitContextType['addHabit'] = (name, color, icon, target = 1, streakGoal) => {
     if (canWrite) return cloud.addHabit(name, color, icon, target, streakGoal);
-    setOps((prev) => [...prev, { kind: 'add', tempId: crypto.randomUUID(), name, color, icon, target, streakGoal }]);
+    const tempId = crypto.randomUUID();
+    record(() => ({ kind: 'add', tempId, name, color, icon, target, streakGoal }));
   };
 
   const updateHabit: HabitContextType['updateHabit'] = (id, updates) => {
     if (canWrite) return cloud.updateHabit(id, updates);
-    setOps((prev) => [...prev, { kind: 'update', id, updates }]);
+    record(() => ({ kind: 'update', id, updates }));
   };
 
   const deleteHabit: HabitContextType['deleteHabit'] = (id) => {
     if (canWrite) return cloud.deleteHabit(id);
-    setOps((prev) => [...prev, { kind: 'delete', id }]);
+    record(() => ({ kind: 'delete', id }));
   };
 
   const toggleHabitDate: HabitContextType['toggleHabitDate'] = (habitId, date, target = 1) => {
@@ -120,9 +130,9 @@ export function useCachedCloudHabits(): HabitContextType {
     const dateStr = format(date, 'yyyy-MM-dd');
     // Resolve the toggle against the latest projected state to stay correct across
     // rapid taps, and record it as an absolute set so replay can't double-apply.
-    setOps((prev) => {
-      const value = resolveToggleValue(applyOps(snapshot, prev), habitId, dateStr, target);
-      return [...prev, { kind: 'setLog', habitId, date, dateStr, value }];
+    record((current) => {
+      const value = resolveToggleValue(current, habitId, dateStr, target);
+      return { kind: 'setLog', habitId, date, dateStr, value };
     });
   };
 
@@ -130,7 +140,7 @@ export function useCachedCloudHabits(): HabitContextType {
     if (canWrite) return cloud.updateHabitDate(habitId, date, value);
     const dateStr = format(date, 'yyyy-MM-dd');
     const normalized = Number.isFinite(value) ? value : 0;
-    setOps((prev) => [...prev, { kind: 'setLog', habitId, date, dateStr, value: normalized }]);
+    record(() => ({ kind: 'setLog', habitId, date, dateStr, value: normalized }));
   };
 
   return {
