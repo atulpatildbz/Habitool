@@ -5,11 +5,14 @@ import { api } from "../../convex/_generated/api";
 import { format } from "date-fns";
 import { Habit, HabitLog } from "./types";
 import { useStableHabitLogs } from "./reuseUnchanged";
+import { removeCloudLogs, toggleCloudLog, useCloudLogs } from "./useCloudLogs";
 
 const LOG_UPDATE_DEBOUNCE_MS = 350;
 // Prefix for ids of habits that exist only in Convex's optimistic layer. They can't be
 // sent to the server (they aren't valid document ids) until the real insert lands.
 const OPTIMISTIC_ID_PREFIX = "optimistic:";
+
+const NO_LOGS: HabitLog = {};
 
 const isOptimisticId = (id: string) => id.startsWith(OPTIMISTIC_ID_PREFIX);
 
@@ -19,9 +22,10 @@ function logKey(habitId: string, date: string) {
 
 export function useConvexHabits() {
   const habitsResult = useQuery(api.habits.get);
-  const logsResult = useQuery(api.logs.get);
+  const logsResult = useCloudLogs();
   // `undefined` means the subscription hasn't resolved yet; `[]` means loaded-empty.
-  const loaded = habitsResult !== undefined;
+  const loaded = habitsResult !== undefined && logsResult !== undefined;
+  const serverLogs = logsResult ?? NO_LOGS;
   const [pendingLogValues, setPendingLogValues] = useState<Record<string, number>>({});
   const pendingTimersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
@@ -37,16 +41,6 @@ export function useConvexHabits() {
         createdAt: new Date(h._creationTime).toISOString(),
       })),
     [habitsResult],
-  );
-
-  const serverLogs: HabitLog = useMemo(
-    () =>
-      (logsResult || []).reduce((acc: any, log: any) => {
-        if (!acc[log.habitId]) acc[log.habitId] = {};
-        acc[log.habitId][log.date] = log.value;
-        return acc;
-      }, {}),
-    [logsResult],
   );
 
   const serverValuesByKey = useMemo(() => {
@@ -122,8 +116,7 @@ export function useConvexHabits() {
       deleteHabitRaw.withOptimisticUpdate((store: any, { id }: any) => {
         const habitsNow = store.getQuery(api.habits.get, {});
         if (habitsNow !== undefined) store.setQuery(api.habits.get, {}, habitsNow.filter((h: any) => h._id !== id));
-        const logsNow = store.getQuery(api.logs.get, {});
-        if (logsNow !== undefined) store.setQuery(api.logs.get, {}, logsNow.filter((l: any) => l.habitId !== id));
+        removeCloudLogs(store, id);
       }),
     [deleteHabitRaw],
   );
@@ -131,24 +124,7 @@ export function useConvexHabits() {
   const toggleLog = useMemo(
     () =>
       toggleLogRaw.withOptimisticUpdate((store: any, { habitId, date, target }: any) => {
-        const current = store.getQuery(api.logs.get, {});
-        if (current === undefined) return;
-        const existing = current.find((l: any) => l.habitId === habitId && l.date === date);
-        if (!existing) {
-          store.setQuery(api.logs.get, {}, [
-            ...current,
-            { _id: `${OPTIMISTIC_ID_PREFIX}${habitId}|${date}`, _creationTime: Date.now(), userId: "", habitId, date, value: target },
-          ]);
-          return;
-        }
-        const nextValue = existing.value >= target ? 0 : target;
-        store.setQuery(
-          api.logs.get,
-          {},
-          nextValue === 0
-            ? current.filter((l: any) => l !== existing)
-            : current.map((l: any) => (l === existing ? { ...l, value: nextValue } : l)),
-        );
+        toggleCloudLog(store, habitId, date, target);
       }),
     [toggleLogRaw],
   );
