@@ -38,15 +38,17 @@ export default defineConfig(({mode}) => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+          // Precache only the basic Latin font. Other scripts are cached when first used (see runtimeCaching).
+          globPatterns: ['**/*.{js,css,html,png,svg}', '**/inter-latin-*.woff2'],
+          globIgnores: ['**/inter-latin-ext-*.woff2'],
           // The lucide icon set makes the main chunk large; precache it anyway so the app opens offline.
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           navigateFallback: 'index.html',
           runtimeCaching: [
             {
-              urlPattern: ({url}) => url.origin === 'https://fonts.googleapis.com' || url.origin === 'https://fonts.gstatic.com',
-              handler: 'StaleWhileRevalidate',
-              options: {cacheName: 'google-fonts', expiration: {maxEntries: 20}},
+              urlPattern: ({request, sameOrigin}) => sameOrigin && request.destination === 'font',
+              handler: 'CacheFirst',
+              options: {cacheName: 'fonts', expiration: {maxEntries: 20}},
             },
             {
               urlPattern: ({url}) => url.origin === 'https://unpkg.com',

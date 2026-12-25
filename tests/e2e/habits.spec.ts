@@ -146,3 +146,21 @@ test("toggles between year and recent-day graph views", async ({ page }) => {
   await page.getByRole("button", { name: "Year", exact: true }).click();
   await expect(viewButton).toContainText("Year View");
 });
+
+test("shows Inter without contacting a font service", async ({ page }) => {
+  const fontServiceRequests: string[] = [];
+  page.on("request", (request) => {
+    if (/fonts\.(googleapis|gstatic)\.com/.test(request.url())) fontServiceRequests.push(request.url());
+  });
+  await gotoApp(page);
+  await createHabit(page, "Читать");
+
+  // One face per script: basic Latin for the UI, Cyrillic for the habit name.
+  const loadedFaces = () =>
+    page.evaluate(() => [...document.fonts].filter((face) => face.status === "loaded").map((face) => face.unicodeRange));
+  await expect.poll(loadedFaces).toEqual([
+    expect.stringContaining("U+400-45F"),
+    expect.stringContaining("U+0-FF"),
+  ]);
+  expect(fontServiceRequests).toEqual([]);
+});
