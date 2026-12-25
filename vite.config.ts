@@ -19,7 +19,9 @@ export default defineConfig(({mode}) => {
       VitePWA({
         disable: isNativeBuild,
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.png', 'apple-touch-icon.png'],
+        // Install and touch icons are fetched by the browser or OS when needed; the app never shows them, so don't precache them.
+        includeAssets: ['favicon.png'],
+        includeManifestIcons: false,
         manifest: {
           id: base,
           name: 'Habitool',
@@ -38,10 +40,12 @@ export default defineConfig(({mode}) => {
           ],
         },
         workbox: {
-          globPatterns: ['**/*.{js,css,html,png,svg,woff2}'],
+          globPatterns: ['**/*.{js,css,html,svg,woff2}'],
           // The lucide icon set makes the main chunk large; precache it anyway so the app opens offline.
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           navigateFallback: 'index.html',
+          // Not precached, so opening an icon URL directly must reach the network rather than get the app shell.
+          navigateFallbackDenylist: [/\.png$/],
           runtimeCaching: [
             {
               urlPattern: ({url}) => url.origin === 'https://fonts.googleapis.com' || url.origin === 'https://fonts.gstatic.com',
