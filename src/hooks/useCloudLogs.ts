@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "../../convex/_generated/api";
 import { PackedLogs, setPackedLog, unpackLogs } from "../../convex/packedLogs";
 import { storage } from "../lib/storage";
+import { reuseUnchangedHabitLogs } from "./reuseUnchanged";
 import { HabitLog } from "./types";
 
 type LogWindow = { from?: number; to?: number };
@@ -55,13 +56,24 @@ function unpackOnce(packed: PackedLogs): HabitLog {
   return logs;
 }
 
-function mergeWindows(windows: PackedLogs[]): HabitLog {
-  const merged: HabitLog = {};
-  for (const packed of windows) {
-    const logs = unpackOnce(packed);
-    for (const habitId in logs) Object.assign((merged[habitId] ??= {}), logs[habitId]);
+type MergedWindows = { windows: HabitLog[]; logs: HabitLog };
+
+/**
+ * Merge the windows, keeping `prev`'s object for every habit none of whose windows
+ * changed, so a tap re-copies one habit's history instead of everyone's.
+ */
+function mergeWindows(packed: PackedLogs[], prev: MergedWindows | undefined): MergedWindows {
+  const windows = packed.map((p, i) => reuseUnchangedHabitLogs(prev?.windows[i], unpackOnce(p)));
+  const logs: HabitLog = {};
+  for (const window of windows) {
+    for (const habitId in window) {
+      logs[habitId] ??=
+        prev?.logs[habitId] && windows.every((w, i) => w[habitId] === prev.windows[i][habitId])
+          ? prev.logs[habitId]
+          : Object.assign({}, ...windows.map((w) => w[habitId]));
+    }
   }
-  return merged;
+  return { windows, logs };
 }
 
 function logsFromRows(rows: any[]): HabitLog {
@@ -84,11 +96,15 @@ export function useCloudLogs(): HabitLog | undefined {
   // Unlike `useQuery`, `useQueries` returns errors instead of throwing them.
   const windows = useQueries(WINDOW_QUERIES);
   const windowsFailed = Object.values(windows).some((result) => result instanceof Error);
-  const windowLogs = useMemo(() => {
-    const values = Object.values(windows);
-    return values.every(Array.isArray) ? mergeWindows(values) : undefined;
-  }, [windows]);
-  const windowsWork = windowLogs !== undefined;
+  const packed = Object.values(windows);
+  const windowsWork = packed.every(Array.isArray);
+  const [lastMerged, setLastMerged] = useState<MergedWindows & { source: typeof windows }>();
+  let merged = lastMerged;
+  if (windowsWork && merged?.source !== windows) {
+    merged = { source: windows, ...mergeWindows(packed, merged) };
+    setLastMerged(merged);
+  }
+  const windowLogs = windowsWork ? merged?.logs : undefined;
 
   const { all } = useQueries(
     windowsFailed || (failedLastTime && !windowsWork) ? FULL_HISTORY_QUERY : NO_QUERIES,
