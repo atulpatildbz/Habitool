@@ -5,11 +5,11 @@
 
 import { HabitList } from './components/HabitList';
 import { ConvexAuthProvider } from "@convex-dev/auth/react";
-import { ConvexReactClient } from "convex/react";
+import { EarlyRefreshClient } from "./lib/earlyRefreshClient";
 import { HybridHabitProvider, LocalOnlyProvider } from "./hooks/HabitContext";
 
 const convexUrl = import.meta.env.VITE_CONVEX_URL;
-const convex = convexUrl ? new ConvexReactClient(convexUrl) : null;
+const convex = convexUrl ? new EarlyRefreshClient(convexUrl) : null;
 
 export default function App() {
   return (
