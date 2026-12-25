@@ -1,14 +1,6 @@
-import { memo, useMemo, useRef, useEffect } from 'react';
-import { 
-  format, 
-  subDays, 
-  eachDayOfInterval, 
-  startOfWeek, 
-  endOfWeek, 
-  isToday,
-  isFuture
-} from 'date-fns';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, KeyboardEvent, MouseEvent, PointerEvent } from 'react';
 import { cn } from '../lib/utils';
+import { useYear } from '../lib/yearDays';
 import { Habit } from '../hooks/useHabits';
 
 interface ContributionGraphProps {
@@ -17,8 +9,52 @@ interface ContributionGraphProps {
   onToggleDate: (date: Date) => void;
 }
 
+const CELL = 12;
+const PITCH = 16; // cell + 4px gap
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+const ARROWS: Record<string, number> = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 };
+const BACK_STEPS = [{ by: -7, label: 'Previous week' }, { by: -1, label: 'Previous day' }];
+const FORWARD_STEPS = [{ by: 1, label: 'Next day' }, { by: 7, label: 'Next week' }];
+
+const cellPosition = (index: number) => ({ left: Math.floor(index / 7) * PITCH, top: (index % 7) * PITCH });
+
+const opacityFor = (val: number, target: number) => (val >= target ? 1 : Math.max(0.3, val / target));
+
+/** A 12px square with 3px rounded corners. */
+const cellPath = (index: number) => {
+  const { left, top } = cellPosition(index);
+  return `M${left + 3} ${top}h6a3 3 0 0 1 3 3v6a3 3 0 0 1-3 3h-6a3 3 0 0 1-3-3v-6a3 3 0 0 1 3-3z`;
+};
+
+const pointIn = (e: MouseEvent) => {
+  const rect = e.currentTarget.getBoundingClientRect();
+  return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+};
+
+/** The day drawn under the pointer, or -1 for the gaps between cells and for future days. */
+const cellAt = (e: MouseEvent, todayIndex: number) => {
+  const { x, y } = pointIn(e);
+  if (x < 0 || y < 0 || y >= 7 * PITCH || x % PITCH >= CELL || y % PITCH >= CELL) return -1;
+  const index = Math.floor(x / PITCH) * 7 + Math.floor(y / PITCH);
+  return index <= todayIndex ? index : -1;
+};
+
+/**
+ * The year is one SVG with one path per distinct fill, because a button per day (371 per habit)
+ * made long lists slow. Pointers are mapped to a day by position. Keyboard and screen reader users
+ * get one real button that sits on the selected day and moves with the arrow keys or step buttons.
+ */
 export const ContributionGraph = memo(function ContributionGraph({ habit, logs, onToggleDate }: ContributionGraphProps) {
+  const { days, months, weekCount, todayIndex } = useYear();
   const scrollRef = useRef<HTMLDivElement>(null);
+  const dayButtonRef = useRef<HTMLButtonElement>(null);
+  const focusDayButton = useRef(false);
+  const pressedIndex = useRef(-1);
+  const [hoverIndex, setHoverIndex] = useState(-1);
+  // Kept as a time, not an index, so it stays on the same day when the year moves on. null = today.
+  const [selectedTime, setSelectedTime] = useState<number | null>(null);
+  const [announcement, setAnnouncement] = useState('');
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -29,95 +65,153 @@ export const ContributionGraph = memo(function ContributionGraph({ habit, logs, 
     return () => clearTimeout(timer);
   }, []);
 
-  const weeks = useMemo(() => {
-    const today = new Date();
-    // 52 weeks = 364 days. Let's start 364 days ago.
-    const start = startOfWeek(subDays(today, 364));
-    const end = endOfWeek(today);
-
-    // Date math and formatting are done once per mount rather than on every render.
-    const days = eachDayOfInterval({ start, end }).map((day) => ({
-      day,
-      time: day.getTime(),
-      dateStr: format(day, 'yyyy-MM-dd'),
-      label: format(day, 'MMM d, yyyy'),
-      isFutureDate: isFuture(day) && !isToday(day),
-    }));
-
-    const weeksArray: (typeof days)[] = [];
-    for (let i = 0; i < days.length; i += 7) {
-      weeksArray.push(days.slice(i, i + 7));
-    }
-
-    return weeksArray;
-  }, []);
-
   const target = habit.target || 1;
   const createdAtTime = useMemo(() => new Date(habit.createdAt).getTime(), [habit.createdAt]);
 
+  const valueOf = (index: number) => logs[days[index].dateStr] || 0;
+  const labelOf = (index: number) => `${days[index].label}: ${valueOf(index)} / ${target}`;
+
+  const { empty, beforeCreation, filled } = useMemo(() => {
+    let empty = '';
+    let beforeCreation = '';
+    const filled = new Map<number, string>(); // opacity -> path
+    for (let i = 0; i <= todayIndex; i++) {
+      const val = logs[days[i].dateStr] || 0;
+      if (val > 0) {
+        const opacity = opacityFor(val, target);
+        filled.set(opacity, (filled.get(opacity) ?? '') + cellPath(i));
+      } else if (days[i].time < createdAtTime) {
+        beforeCreation += cellPath(i);
+      } else {
+        empty += cellPath(i);
+      }
+    }
+    return { empty, beforeCreation, filled: [...filled] };
+  }, [days, todayIndex, logs, target, createdAtTime]);
+
+  const found = selectedTime === null ? -1 : days.findIndex((d) => d.time === selectedTime);
+  const selectedIndex = found === -1 ? todayIndex : found;
+  const canSelect = (index: number) => index >= 0 && index <= todayIndex;
+
+  // The day button is keyed by day, so arrow keys move focus to a new element. Screen readers
+  // announce that reliably, unlike a changed label on the element that already has focus.
+  useLayoutEffect(() => {
+    if (focusDayButton.current) dayButtonRef.current?.focus();
+    focusDayButton.current = false;
+  }, [selectedTime]);
+
+  const handleKeyDown = (e: KeyboardEvent) => {
+    if (!(e.key in ARROWS) || e.altKey || e.ctrlKey || e.metaKey) return;
+    e.preventDefault();
+    const next = selectedIndex + ARROWS[e.key];
+    if (!canSelect(next)) return;
+    focusDayButton.current = true;
+    setAnnouncement('');
+    setSelectedTime(days[next].time);
+  };
+
+  const step = (by: number) => {
+    const next = selectedIndex + by;
+    if (!canSelect(next)) return;
+    setSelectedTime(days[next].time);
+    setAnnouncement(`${labelOf(next)}, ${valueOf(next) >= target ? 'done' : 'not done'}`);
+  };
+
+  const handlePointerMove = (e: PointerEvent) => {
+    if (e.pointerType !== 'touch') setHoverIndex(cellAt(e, todayIndex));
+  };
+
+  const handleClick = (e: MouseEvent) => {
+    // Like a button, only count a press that starts and ends on the same day.
+    const index = pressedIndex.current;
+    if (index === -1) return;
+    const { x, y } = pointIn(e);
+    const { left, top } = cellPosition(index);
+    // Browsers round click coordinates to whole pixels, so allow 1px around the cell.
+    const isOver = (pos: number, start: number) => pos >= start - 1 && pos <= start + CELL + 1;
+    if (isOver(x, left) && isOver(y, top)) onToggleDate(days[index].day);
+  };
+
+  const renderStep = ({ by, label }: { by: number; label: string }) => (
+    <button
+      key={by}
+      type="button"
+      tabIndex={-1}
+      aria-disabled={!canSelect(selectedIndex + by)}
+      onClick={() => step(by)}
+      className="sr-only"
+    >
+      {label}
+    </button>
+  );
+
+  const hoverVal = hoverIndex === -1 ? 0 : valueOf(hoverIndex);
+
   return (
     <div ref={scrollRef} className="flex flex-col gap-2 overflow-x-auto pb-4 scrollbar-hide">
-      <div className="flex gap-1 min-w-max pl-8 text-[10px] text-zinc-500 h-4">
-        {weeks.map((week, i) => {
-          // Check if this week is the first week of a new month
-          const currentMonth = week[0].day.getMonth();
-          const prevMonth = i > 0 ? weeks[i-1][0].day.getMonth() : -1;
-          const isNewMonth = currentMonth !== prevMonth;
-          
-          return (
-            <div key={i} className="w-3 shrink-0 relative">
-              {isNewMonth && (
-                <span className="absolute left-0 whitespace-nowrap">{format(week[0].day, 'MMM')}</span>
-              )}
-            </div>
-          );
-        })}
+      <div className="relative shrink-0 text-[10px] text-zinc-500 h-4" style={{ width: 32 + weekCount * PITCH - 4 }}>
+        {months.map(({ week, label }) => (
+          <span key={week} className="absolute whitespace-nowrap" style={{ left: 32 + week * PITCH }}>{label}</span>
+        ))}
       </div>
       
       <div className="flex gap-1 min-w-max">
         <div className="flex flex-col gap-1 text-[10px] text-zinc-500 pr-2 justify-between py-0.5 w-6 shrink-0">
-          <span className="leading-3">Sun</span>
-          <span className="leading-3 opacity-0">Mon</span>
-          <span className="leading-3">Tue</span>
-          <span className="leading-3 opacity-0">Wed</span>
-          <span className="leading-3">Thu</span>
-          <span className="leading-3 opacity-0">Fri</span>
-          <span className="leading-3">Sat</span>
+          {WEEKDAYS.map((name, i) => (
+            <span key={name} className={cn("leading-3", i % 2 === 1 && "opacity-0")}>{name}</span>
+          ))}
         </div>
-        
-        {weeks.map((week, wIndex) => (
-          <div key={wIndex} className="flex flex-col gap-1 shrink-0">
-            {week.map(({ day, time, dateStr, label, isFutureDate }, dIndex) => {
-              const val = logs[dateStr] || 0;
-              const opacity = val >= target ? 1 : Math.max(0.3, val / target);
-              const color = val > 0 ? habit.color : undefined;
-              const isBeforeCreation = time < createdAtTime;
 
-              return (
-                <button
-                  key={dIndex}
-                  disabled={isFutureDate}
-                  onClick={() => onToggleDate(day)}
-                  className={cn(
-                    "w-3 h-3 rounded-[3px] transition-all duration-200",
-                    isFutureDate 
-                      ? "bg-transparent cursor-default" 
-                      : val > 0 
-                        ? "hover:ring-2 hover:ring-opacity-50 cursor-pointer"
-                        : isBeforeCreation
-                          ? "bg-zinc-100/50 dark:bg-zinc-800/30 cursor-pointer hover:ring-2 hover:ring-zinc-300 dark:hover:ring-zinc-600"
-                          : "bg-zinc-100 dark:bg-zinc-800 cursor-pointer hover:ring-2 hover:ring-zinc-300 dark:hover:ring-zinc-600"
-                  )}
-                  style={{
-                    backgroundColor: color,
-                    opacity: val > 0 ? opacity : undefined,
-                  }}
-                  title={`${label}: ${val} / ${target}`}
-                />
-              );
-            })}
+        <div className="relative shrink-0">
+          <div
+            onPointerMove={handlePointerMove}
+            onPointerLeave={() => setHoverIndex(-1)}
+            onPointerDown={(e) => { pressedIndex.current = cellAt(e, todayIndex); }}
+            onClick={handleClick}
+            className="[-webkit-tap-highlight-color:transparent]"
+          >
+            <svg width={weekCount * PITCH - 4} height={7 * PITCH - 4} aria-hidden="true" className="block fill-none">
+              <path d={empty} className="fill-zinc-100 dark:fill-zinc-800" />
+              <path d={beforeCreation} className="fill-zinc-100/50 dark:fill-zinc-800/30" />
+              {filled.map(([opacity, d]) => (
+                <path key={opacity} d={d} opacity={opacity} style={{ fill: habit.color }} />
+              ))}
+            </svg>
+            {hoverIndex !== -1 && (
+              <div
+                aria-hidden="true"
+                title={labelOf(hoverIndex)}
+                className={cn(
+                  "absolute w-3 h-3 rounded-[3px] ring-2",
+                  hoverVal === 0 && "ring-zinc-300 dark:ring-zinc-600"
+                )}
+                style={{ ...cellPosition(hoverIndex), opacity: hoverVal > 0 ? opacityFor(hoverVal, target) : undefined }}
+              />
+            )}
           </div>
-        ))}
+
+          {/* No pointer events: a tap near this button must go to the day under the finger. */}
+          <div
+            role="group"
+            aria-label={`${habit.name}, past year. Arrow keys move between days.`}
+            className="absolute w-3 h-3 pointer-events-none"
+            style={cellPosition(selectedIndex)}
+          >
+            {BACK_STEPS.map(renderStep)}
+            <button
+              key={days[selectedIndex].time}
+              ref={dayButtonRef}
+              type="button"
+              aria-pressed={valueOf(selectedIndex) >= target}
+              onKeyDown={handleKeyDown}
+              onClick={() => onToggleDate(days[selectedIndex].day)}
+              className="block w-3 h-3 rounded-[3px]"
+              title={labelOf(selectedIndex)}
+            />
+            {FORWARD_STEPS.map(renderStep)}
+            <span role="status" className="sr-only">{announcement}</span>
+          </div>
+        </div>
       </div>
     </div>
   );
