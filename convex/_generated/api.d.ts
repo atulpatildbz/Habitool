@@ -13,6 +13,7 @@ import type * as auth from "../auth.js";
 import type * as habits from "../habits.js";
 import type * as http from "../http.js";
 import type * as logs from "../logs.js";
+import type * as packedLogs from "../packedLogs.js";
 import type * as users from "../users.js";
 
 import type {
@@ -27,6 +28,7 @@ declare const fullApi: ApiFromModules<{
   habits: typeof habits;
   http: typeof http;
   logs: typeof logs;
+  packedLogs: typeof packedLogs;
   users: typeof users;
 }>;
 

@@ -1,15 +1,47 @@
 import { mutation, query } from "./_generated/server";
 import { v } from "convex/values";
 import { getAuthUserId } from "@convex-dev/auth/server";
+import { packLogs } from "./packedLogs";
 
+const MAX_ROWS = 8192;
+
+/**
+ * Full history, one row per log. Current clients use `getWindow`; this is for installed
+ * older ones. Convex can't return an array of more than 8,192 items, and those clients go
+ * blank when the query fails, so past that they get only the newest logs.
+ */
 export const get = query({
   args: {},
   handler: async (ctx: any) => {
     const userId = await getAuthUserId(ctx);
     if (!userId) return [];
-    return await ctx.db.query("logs")
+    const newestFirst = await ctx.db.query("logs")
       .withIndex("by_user", (q: any) => q.eq("userId", userId))
+      .order("desc")
+      .take(MAX_ROWS);
+    return newestFirst.reverse();
+  },
+});
+
+/**
+ * The user's logs created in [from, to), packed (see packedLogs.ts). Clients subscribe to
+ * several windows so that a change only re-reads and re-sends the one it falls in.
+ */
+export const getWindow = query({
+  args: { from: v.optional(v.number()), to: v.optional(v.number()) },
+  handler: async (ctx: any, { from, to }: any) => {
+    const userId = await getAuthUserId(ctx);
+    if (!userId) return [];
+    const logs = await ctx.db.query("logs")
+      // Every Convex index ends with _creationTime, so by_user can be read as a time range.
+      .withIndex("by_user", (q: any) => {
+        let range = q.eq("userId", userId);
+        if (from !== undefined) range = range.gte("_creationTime", from);
+        if (to !== undefined) range = range.lt("_creationTime", to);
+        return range;
+      })
       .collect();
+    return packLogs(logs);
   },
 });
 
