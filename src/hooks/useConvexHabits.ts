@@ -43,28 +43,15 @@ export function useConvexHabits() {
     [habitsResult],
   );
 
-  const serverValuesByKey = useMemo(() => {
-    const values: Record<string, number> = {};
-    for (const [habitId, habitLogs] of Object.entries(serverLogs)) {
-      for (const [date, value] of Object.entries(habitLogs)) {
-        values[logKey(habitId, date)] = value as number;
-      }
-    }
-    return values;
-  }, [serverLogs]);
-
   const mergedLogs: HabitLog = useMemo(() => {
-    const merged: HabitLog = {};
-
-    for (const [habitId, habitLogs] of Object.entries(serverLogs)) {
-      merged[habitId] = { ...habitLogs };
-    }
+    // Only habits with a pending value are copied; the rest are shared with `serverLogs`.
+    const merged: HabitLog = { ...serverLogs };
 
     for (const key in pendingLogValues) {
       const value = pendingLogValues[key];
       const [habitId, date] = key.split("|");
       if (!habitId || !date) continue;
-      if (!merged[habitId]) merged[habitId] = {};
+      if (!merged[habitId] || merged[habitId] === serverLogs[habitId]) merged[habitId] = { ...merged[habitId] };
 
       if (value <= 0) {
         delete merged[habitId][date];
@@ -144,7 +131,8 @@ export function useConvexHabits() {
 
       for (const key in prev) {
         const pendingValue = prev[key];
-        const serverValue = serverValuesByKey[key] ?? 0;
+        const [habitId, date] = key.split("|");
+        const serverValue = serverLogs[habitId]?.[date] ?? 0;
         const normalizedPending = pendingValue <= 0 ? 0 : pendingValue;
         if (serverValue === normalizedPending) {
           delete next[key];
@@ -154,7 +142,7 @@ export function useConvexHabits() {
 
       return changed ? next : prev;
     });
-  }, [serverValuesByKey]);
+  }, [serverLogs]);
 
   const addHabit = (name: string, color: string, icon: string, target: number = 1, streakGoal?: number) => {
     createHabit({ name, color, icon, target, streakGoal });

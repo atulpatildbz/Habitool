@@ -2,7 +2,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { getFunctionName } from 'convex/server';
-import type { PackedLogs } from '../../convex/packedLogs';
+import { setPackedLog, type PackedLogs } from '../../convex/packedLogs';
 
 // Results by function name; `logs:getWindow` holds one entry per window, oldest first.
 const server = vi.hoisted(() => ({ windows: [] as unknown[], all: undefined as unknown, askedForAll: false }));
@@ -141,6 +141,45 @@ describe('useCloudLogs', () => {
     server.windows = windowsWith(new Error('boom'), NEW);
     rerender();
     expect(result.current).toEqual(complete);
+  });
+});
+
+describe('reusing unchanged habits', () => {
+  // The server re-sends a changed window in full, so nothing in it is the same object.
+  const resend = (packed: PackedLogs) => JSON.parse(JSON.stringify(packed)) as PackedLogs;
+
+  it('replaces only the habit that changed', () => {
+    server.windows = windowsWith(OLD, [...NEW, ['h2', '2026-12-01', '1']]);
+    const { result, rerender } = renderHook(() => useCloudLogs());
+    const before = result.current!;
+
+    server.windows = windowsWith(OLD, [...NEW, ['h2', '2026-12-01', '1,2']]);
+    rerender();
+    expect(result.current!.h1).toBe(before.h1);
+    expect(result.current!.h2).toEqual({ '2021-05-01': 3, '2026-12-01': 1, '2026-12-02': 2 });
+    expect(before.h2).toEqual({ '2021-05-01': 3, '2026-12-01': 1 });
+  });
+
+  it('always matches logs merged from scratch, whatever changes and in whichever window', () => {
+    let seed = 1;
+    const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    // Each window covers its own days, as a day is only ever logged once per habit.
+    let windows: PackedLogs[] = Array.from({ length: WINDOW_COUNT }, () => []);
+    server.windows = windows;
+    const live = renderHook(() => useCloudLogs());
+
+    for (let step = 0; step < 300; step++) {
+      windows = windows.slice();
+      const at = random(WINDOW_COUNT);
+      const habitId = `h${random(4)}`;
+      windows[at] =
+        random(20) === 0
+          ? windows[at].filter((run) => run[0] !== habitId)
+          : setPackedLog(resend(windows[at]), habitId, `20${10 + at}-01-0${1 + random(5)}`, random(3));
+      server.windows = windows;
+      live.rerender();
+      expect(live.result.current).toEqual(renderHook(() => useCloudLogs()).result.current);
+    }
   });
 });
 

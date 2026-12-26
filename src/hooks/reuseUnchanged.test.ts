@@ -14,4 +14,10 @@ describe('reuseUnchangedHabitLogs', () => {
     const out = reuseUnchangedHabitLogs({ a: { x: 1 }, b: { x: 1 } }, { a: { x: 1 } });
     expect(Object.keys(out)).toEqual(['a']);
   });
+
+  it('returns the previous object when nothing changed', () => {
+    const prev = { a: { x: 1 }, b: { x: 1 } };
+    expect(reuseUnchangedHabitLogs(prev, { a: { x: 1 }, b: { x: 1 } })).toBe(prev);
+    expect(reuseUnchangedHabitLogs(prev, { a: { x: 1 } })).not.toBe(prev);
+  });
 });
