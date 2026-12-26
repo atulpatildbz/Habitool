@@ -21,7 +21,9 @@ export default defineConfig(({mode}) => {
       VitePWA({
         disable: isNativeBuild,
         registerType: 'autoUpdate',
-        includeAssets: ['favicon.png', 'apple-touch-icon.png'],
+        // Install and touch icons are fetched by the browser or OS when needed; the app never shows them, so don't precache them.
+        includeAssets: ['favicon.png'],
+        includeManifestIcons: false,
         manifest: {
           id: base,
           name: 'Habitool',
@@ -40,15 +42,18 @@ export default defineConfig(({mode}) => {
           ],
         },
         workbox: {
-          // json is the lucide icon set: large, but precached so habit icons and the icon picker work offline.
-          globPatterns: ['**/*.{js,json,css,html,png,svg,woff2}'],
+          // Precache only the basic Latin font (other scripts cache on first use) and json (the lucide icon set, so habit icons and the picker work offline).
+          globPatterns: ['**/*.{js,json,css,html,svg}', '**/inter-latin-*.woff2'],
+          globIgnores: ['**/inter-latin-ext-*.woff2'],
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           navigateFallback: 'index.html',
+          // Not precached, so opening an icon URL directly must reach the network rather than get the app shell.
+          navigateFallbackDenylist: [/\.png$/],
           runtimeCaching: [
             {
-              urlPattern: ({url}) => url.origin === 'https://fonts.googleapis.com' || url.origin === 'https://fonts.gstatic.com',
-              handler: 'StaleWhileRevalidate',
-              options: {cacheName: 'google-fonts', expiration: {maxEntries: 20}},
+              urlPattern: ({request, sameOrigin}) => sameOrigin && request.destination === 'font',
+              handler: 'CacheFirst',
+              options: {cacheName: 'fonts', expiration: {maxEntries: 20}},
             },
             {
               urlPattern: ({url}) => url.origin === 'https://unpkg.com',
@@ -61,6 +66,15 @@ export default defineConfig(({mode}) => {
     ],
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
+    },
+    build: {
+      rollupOptions: {
+        output: {
+          // Keep libraries in their own file so an app-only release leaves its hash alone
+          // and installed users don't download it again.
+          manualChunks: (id) => (id.includes('node_modules') ? 'vendor' : undefined),
+        },
+      },
     },
     resolve: {
       alias: {

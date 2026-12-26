@@ -49,6 +49,6 @@ Habitool is made by an independent developer who wanted a habit tracker that is 
 - **News app:** No. **COVID-19 contact tracing/status:** No. **Government app:** No. **Financial features:** None. **Health apps:** No. A habit tracker isn't a health app unless it claims medical or health functionality; if asked, choose "My app does not have any health features".
 - **Data safety:**
   - Does your app collect or share any of the required user data types? **No**.
-  - Habits are stored only on the device. Fetching fonts and icons sends no user data, so it doesn't count as collection.
+  - Habits are stored only on the device. Fetching icons sends no user data, so it doesn't count as collection.
   - Since nothing is collected, the encryption and deletion questions don't apply.
 - **Advertising ID:** No (the app doesn't use it).

@@ -166,7 +166,7 @@ function NativeSyncButton() {
   if (isLoading || isNativeGoogleSigningIn) {
     return (
       <div
-        className="h-10 w-10 animate-pulse rounded-full bg-zinc-200 dark:bg-zinc-800"
+        className="h-10 w-10 animate-pulse [animation-iteration-count:3] motion-reduce:animate-none rounded-full bg-zinc-200 dark:bg-zinc-800"
         aria-label="Loading auth state"
       />
     );
@@ -245,7 +245,7 @@ function AuthButtonInner() {
   if (isLoading || isHandlingOAuthCode) {
     return (
       <div
-        className="h-10 w-10 animate-pulse rounded-full bg-zinc-200 dark:bg-zinc-800"
+        className="h-10 w-10 animate-pulse [animation-iteration-count:3] motion-reduce:animate-none rounded-full bg-zinc-200 dark:bg-zinc-800"
         aria-label="Loading auth state"
       />
     );
