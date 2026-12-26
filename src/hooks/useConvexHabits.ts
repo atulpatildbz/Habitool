@@ -5,6 +5,7 @@ import { api } from "../../convex/_generated/api";
 import { format } from "date-fns";
 import { Habit, HabitLog } from "./types";
 import { useStableHabitLogs } from "./reuseUnchanged";
+import { forgetUnsentAmount } from "../lib/unsentAmounts";
 import { removeCloudLogs, toggleCloudLog, useCloudLogs } from "./useCloudLogs";
 
 const LOG_UPDATE_DEBOUNCE_MS = 350;
@@ -190,8 +191,11 @@ export function useConvexHabits() {
     }
 
     pendingTimersRef.current[key] = setTimeout(() => {
-      void updateLog({ habitId, date: dateString, value: normalizedValue });
       delete pendingTimersRef.current[key];
+      void updateLog({ habitId, date: dateString, value: normalizedValue }).finally(() => {
+        // A newer amount waiting to be sent is not this one, even if it's the same number.
+        if (!pendingTimersRef.current[key]) forgetUnsentAmount(habitId, dateString, normalizedValue);
+      });
     }, LOG_UPDATE_DEBOUNCE_MS);
   };
 

@@ -114,6 +114,110 @@ test("a tick is saved and shows up on another device", async ({ page, browser })
   await otherContext.close();
 });
 
+test("an amount typed just before a reload is kept", async ({ page }) => {
+  const backend = new FakeBackend();
+  backend.addHabit("Water", { target: 8 });
+  await openApp(page, backend);
+  const amount = page.getByLabel("Water progress for today");
+
+  await amount.fill("3");
+  await page.reload();
+  await expect.poll(() => backend.savedAmounts()).toEqual([3]);
+  await expect(amount).toHaveValue("3");
+
+  // Clearing an amount is a change too.
+  await amount.fill("0");
+  await page.reload();
+  await expect.poll(() => backend.savedAmounts()).toEqual([]);
+});
+
+test("an amount typed while offline is sent the next time the app opens", async ({ page }) => {
+  const backend = new FakeBackend();
+  backend.addHabit("Water", { target: 8 });
+  await openApp(page, backend);
+
+  backend.offline = true;
+  await page.getByLabel("Water progress for today").fill("5");
+  await page.waitForTimeout(600); // Long enough to be sent, and lost on the way.
+  // The browser may ask before leaving with unsent changes.
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.reload();
+  backend.offline = false;
+  await page.reload();
+  await expect.poll(() => backend.savedAmounts()).toEqual([5]);
+});
+
+test("a kept amount is sent once and doesn't undo later changes", async ({ page, browser }) => {
+  const backend = new FakeBackend();
+  backend.addHabit("Water", { target: 8 });
+  await openApp(page, backend);
+  await page.getByLabel("Water progress for today").fill("3");
+  await expect.poll(() => backend.savedAmounts()).toEqual([3]);
+
+  const otherContext = await browser.newContext();
+  const other = await otherContext.newPage();
+  await openApp(other, backend);
+  await other.getByLabel("Water progress for today").fill("6");
+  await expect(page.getByLabel("Water progress for today")).toHaveValue("6");
+  await otherContext.close();
+
+  await page.reload();
+  await expect(button(page, "Account menu")).toBeVisible();
+  await page.waitForTimeout(800); // Longer than a kept amount takes to be sent.
+  expect(backend.savedAmounts()).toEqual([6]);
+});
+
+test("an amount typed before the app has connected is kept if it closes", async ({ page }) => {
+  const backend = new FakeBackend();
+  backend.addHabit("Water", { target: 8 });
+  await openApp(page, backend);
+  const amount = page.getByLabel("Water progress for today");
+  await expect(amount).toBeVisible();
+
+  backend.unreachable = true;
+  await page.reload();
+  await amount.fill("4");
+  await page.reload();
+  await expect(amount).toHaveValue("4");
+  expect(backend.savedAmounts()).toEqual([]);
+
+  backend.unreachable = false;
+  await page.reload();
+  await expect.poll(() => backend.savedAmounts()).toEqual([4]);
+});
+
+test("logging out discards an amount that was never sent", async ({ page }) => {
+  const backend = new FakeBackend();
+  backend.addHabit("Water", { target: 8 });
+  await openApp(page, backend);
+  backend.offline = true;
+  await page.getByLabel("Water progress for today").fill("5");
+  await press(button(page, "Account menu"));
+  await press(button(page, "Log out"));
+  await expect(button(page, "Sign in with Google")).toBeVisible();
+  backend.offline = false;
+
+  page.on("dialog", (dialog) => dialog.accept());
+  await page.evaluate(() => sessionStorage.clear()); // Lets the next load sign in again.
+  await page.reload();
+  await expect(button(page, "Account menu")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Water" })).toBeVisible();
+  await page.waitForTimeout(800);
+  expect(backend.savedAmounts()).toEqual([]);
+});
+
+test("ticking a day right after typing an amount wins over the amount", async ({ page }) => {
+  const backend = new FakeBackend();
+  backend.addHabit("Water", { target: 8 });
+  await openApp(page, backend);
+  await page.getByLabel("Water progress for today").fill("3");
+  await press(button(page, "Mark Water complete for today"));
+  await page.reload();
+  await expect(button(page, "Account menu")).toBeVisible();
+  await page.waitForTimeout(800);
+  expect(backend.savedAmounts()).toEqual([8]);
+});
+
 test("adds, edits and deletes a synced habit", async ({ page }) => {
   const backend = new FakeBackend();
   await openApp(page, backend);

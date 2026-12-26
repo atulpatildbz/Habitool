@@ -1,4 +1,5 @@
 import { useAuthActions } from "@convex-dev/auth/react";
+import { forgetAllUnsentAmounts } from "../lib/unsentAmounts";
 import { App as CapacitorApp } from "@capacitor/app";
 import { Browser } from "@capacitor/browser";
 import { ConvexHttpClient } from "convex/browser";
@@ -103,6 +104,12 @@ function AccountMenu({ user, onSignOut }: { user: AuthUser | undefined; onSignOu
   );
 }
 
+/** Unsent amounts belong to the account being left. */
+const signOutAndForget = (signOut: () => Promise<void>) => () => {
+  forgetAllUnsentAmounts();
+  return signOut();
+};
+
 function NativeSyncButton() {
   const { isAuthenticated, isLoading } = useConvexAuth();
   const { signIn, signOut } = useAuthActions();
@@ -181,7 +188,7 @@ function NativeSyncButton() {
   }
 
   if (isAuthenticated) {
-    return <AccountMenu user={currentUser} onSignOut={() => signOut()} />;
+    return <AccountMenu user={currentUser} onSignOut={signOutAndForget(signOut)} />;
   }
 
   return (
@@ -260,7 +267,7 @@ function AuthButtonInner() {
   }
 
   if (isAuthenticated) {
-    return <AccountMenu user={currentUser} onSignOut={() => signOut()} />;
+    return <AccountMenu user={currentUser} onSignOut={signOutAndForget(signOut)} />;
   }
 
   return (

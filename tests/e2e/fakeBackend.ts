@@ -31,6 +31,10 @@ export class FakeBackend {
   private logs: LogDoc[] = [];
   private sessions = new Set<Session>();
   private clock = 1;
+  /** While true, changes sent by the app never arrive. */
+  offline = false;
+  /** While true, connections open but nothing is ever answered. */
+  unreachable = false;
 
   constructor(private user = { name: "Ada Lovelace", email: "ada@example.com", image: null }) {}
 
@@ -66,6 +70,7 @@ export class FakeBackend {
     this.sessions.add(session);
     socket.onClose(() => void this.sessions.delete(session));
     socket.onMessage((data) => {
+      if (this.unreachable) return;
       const message = JSON.parse(String(data));
       switch (message.type) {
         case "Authenticate":
@@ -80,6 +85,7 @@ export class FakeBackend {
           this.push(session, { querySet: message.newVersion });
           break;
         case "Mutation": {
+          if (this.offline) break;
           if (!session.signedIn) throw new Error(`${message.udfPath} sent while signed out`);
           const result = this.mutate(message.udfPath, message.args[0]);
           this.clock++;
