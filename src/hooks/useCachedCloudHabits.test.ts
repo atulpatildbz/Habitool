@@ -92,6 +92,20 @@ describe('useCachedCloudHabits — buffering taps before login', () => {
 
     expect(result.current.logs.h1?.[DATE_STR]).toBeUndefined();
   });
+
+  it('changes only the tapped habit, even when others were tapped earlier', () => {
+    const logs = { h1: { '2026-05-29': 1 }, h2: { '2026-05-29': 1 }, h3: { '2026-05-29': 1 } };
+    seedCache({ habits: [habit('h1'), habit('h2'), habit('h3')], logs });
+    const { result } = renderHook(() => useCachedCloudHabits());
+
+    act(() => result.current.toggleHabitDate('h1', DATE, 1));
+    const before = result.current;
+    act(() => result.current.toggleHabitDate('h2', DATE, 1));
+
+    expect(result.current.logs.h1).toBe(before.logs.h1);
+    expect(result.current.logs.h3).toBe(before.logs.h3);
+    expect(result.current.logs.h2).toEqual({ '2026-05-29': 1, [DATE_STR]: 1 });
+  });
 });
 
 describe('useCachedCloudHabits — flush on authentication', () => {
@@ -114,6 +128,28 @@ describe('useCachedCloudHabits — flush on authentication', () => {
     const [habitId, , value] = mock.mutations.updateHabitDate.mock.calls[0];
     expect(habitId).toBe('h1');
     expect(value).toBe(1);
+  });
+
+  it('replays a long mixed session once, in order, then clears it', () => {
+    seedCache({ habits: [habit('h1'), habit('h2')], logs: {} });
+    const { result, rerender } = renderHook(() => useCachedCloudHabits());
+    for (let i = 0; i < 101; i++) act(() => result.current.toggleHabitDate('h1', DATE, 1));
+    act(() => result.current.updateHabit('h1', { name: 'New' }));
+    act(() => result.current.deleteHabit('h2'));
+
+    const setAuth = (isAuthenticated: boolean) => act(() => {
+      mock.auth = { isAuthenticated, isLoading: !isAuthenticated };
+      mock.cloud = { habits: [habit('h1', 'New')], logs: { h1: { [DATE_STR]: 1 } }, loaded: isAuthenticated };
+      rerender();
+    });
+    setAuth(true);
+    setAuth(false);
+    setAuth(true);
+
+    const values = mock.mutations.updateHabitDate.mock.calls.map((call) => call[2]);
+    expect(values).toEqual(Array.from({ length: 101 }, (_, i) => (i % 2 ? 0 : 1)));
+    expect(mock.mutations.updateHabit.mock.calls).toEqual([['h1', { name: 'New' }]]);
+    expect(mock.mutations.deleteHabit.mock.calls).toEqual([['h2']]);
   });
 
   it('delegates straight to Convex once authenticated (no buffering)', () => {

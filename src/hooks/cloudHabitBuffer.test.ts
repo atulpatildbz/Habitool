@@ -61,6 +61,63 @@ describe('applyOps — projecting buffered taps onto the cached snapshot', () =>
     applyOps(base, [setLog(5), { kind: 'delete', id: 'h1' }]);
     expect(JSON.stringify(base)).toBe(frozen);
   });
+
+  it('never writes to the snapshot, whatever the op order', () => {
+    const base = snapshot({
+      habits: [habit('h1'), habit('h2')],
+      logs: { h1: { [DATE_STR]: 1, '2026-05-29': 1 }, h2: { [DATE_STR]: 2 } },
+    });
+    // Frozen objects throw on write, so any missed copy fails here.
+    Object.values(base.logs).forEach(Object.freeze);
+    base.habits.forEach(Object.freeze);
+    [base, base.logs, base.habits].forEach(Object.freeze);
+
+    const result = applyOps(base, [
+      setLog(5),
+      setLog(0),
+      setLog(4, 'h2'),
+      { kind: 'update', id: 'h2', updates: { name: 'New' } },
+      { kind: 'delete', id: 'h2' },
+      { kind: 'add', tempId: 't1', name: 'Run', color: '#f00', icon: 'run', target: 1 },
+      setLog(1, 't1'),
+    ]);
+
+    expect(result.habits.map((h) => h.id)).toEqual(['h1', 't1']);
+    expect(result.logs).toEqual({ h1: { '2026-05-29': 1 }, t1: { [DATE_STR]: 1 } });
+  });
+
+  it('keeps the identity of habits and logs no op touched', () => {
+    const base = snapshot({
+      habits: [habit('h1'), habit('h2'), habit('h3')],
+      logs: { h1: { [DATE_STR]: 1 }, h2: { [DATE_STR]: 1 }, h3: { [DATE_STR]: 1 } },
+    });
+    const result = applyOps(base, [
+      setLog(2),
+      { kind: 'update', id: 'h1', updates: { name: 'New' } },
+      { kind: 'delete', id: 'h3' },
+    ]);
+    expect(result.logs.h1).not.toBe(base.logs.h1);
+    expect(result.logs.h2).toBe(base.logs.h2);
+    expect(result.habits.find((h) => h.id === 'h2')).toBe(base.habits[1]);
+  });
+
+  it('does not bring back old logs when a habit is logged after its delete', () => {
+    const base = snapshot({ habits: [habit('h1')], logs: { h1: { '2026-05-29': 1 } } });
+    const result = applyOps(base, [setLog(1), { kind: 'delete', id: 'h1' }, setLog(3)]);
+    expect(result.logs.h1).toEqual({ [DATE_STR]: 3 });
+    expect(base.logs.h1).toEqual({ '2026-05-29': 1 });
+  });
+
+  it('copies each tapped habit once however long the op list is', () => {
+    let reads = 0;
+    const h1 = new Proxy<Record<string, number>>({ '2026-05-29': 1 }, {
+      ownKeys: (target) => { reads += 1; return Reflect.ownKeys(target); },
+    });
+    const ops = Array.from({ length: 501 }, (_, i) => setLog(i % 2 ? 0 : 1));
+    const result = applyOps(snapshot({ habits: [habit('h1')], logs: { h1 } }), ops);
+    expect(result.logs.h1).toEqual({ '2026-05-29': 1, [DATE_STR]: 1 });
+    expect(reads).toBe(1);
+  });
 });
 
 describe('resolveToggleValue + double-tap correctness', () => {
