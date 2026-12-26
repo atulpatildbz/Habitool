@@ -4,6 +4,7 @@ import { format } from 'date-fns';
 import { HabitContextType } from './types';
 import { useConvexHabits } from './useConvexHabits';
 import { storage } from '../lib/storage';
+import { forgetUnsentAmount, keepUnsentAmount, readUnsentAmounts } from '../lib/unsentAmounts';
 import { BufferedOp, Snapshot, applyOps, replayOps, resolveToggleValue } from './cloudHabitBuffer';
 
 const CLOUD_CACHE_KEY = 'habitool:cloudCache:v1';
@@ -21,6 +22,17 @@ function readSnapshot(): Snapshot {
   } catch {
     return { habits: [], logs: {} };
   }
+}
+
+/** Amounts typed just before the app last closed, as taps to replay. */
+function unsentOps(snapshot: Snapshot): BufferedOp[] {
+  const unsent = readUnsentAmounts();
+  // Habits that aren't in the snapshot were deleted, or belong to another account.
+  return snapshot.habits.flatMap(({ id }) =>
+    Object.entries(unsent[id] ?? {}).map(([dateStr, value]): BufferedOp => ({
+      kind: 'setLog', habitId: id, date: new Date(`${dateStr}T00:00:00`), dateStr, value,
+    })),
+  );
 }
 
 /**
@@ -47,9 +59,9 @@ export function useCachedCloudHabits(): HabitContextType {
   const [snapshot] = useState<Snapshot>(readSnapshot);
   // `projected` is the snapshot with every buffered op applied. Each tap applies only its
   // own op on top, so habits it doesn't touch keep their identity and don't re-render.
-  const [{ ops, projected }, setBuffer] = useState<{ ops: BufferedOp[]; projected: Snapshot }>({
-    ops: [],
-    projected: snapshot,
+  const [{ ops, projected }, setBuffer] = useState<{ ops: BufferedOp[]; projected: Snapshot }>(() => {
+    const unsent = unsentOps(snapshot);
+    return { ops: unsent, projected: applyOps(snapshot, unsent) };
   });
   const record = (toOp: (current: Snapshot) => BufferedOp) =>
     setBuffer((prev) => {
@@ -126,8 +138,10 @@ export function useCachedCloudHabits(): HabitContextType {
   };
 
   const toggleHabitDate: HabitContextType['toggleHabitDate'] = (habitId, date, target = 1) => {
-    if (canWrite) return cloud.toggleHabitDate(habitId, date, target);
     const dateStr = format(date, 'yyyy-MM-dd');
+    // The tap replaces the typed amount, which mustn't come back at the next launch.
+    forgetUnsentAmount(habitId, dateStr);
+    if (canWrite) return cloud.toggleHabitDate(habitId, date, target);
     // Resolve the toggle against the latest projected state to stay correct across
     // rapid taps, and record it as an absolute set so replay can't double-apply.
     record((current) => {
@@ -137,9 +151,10 @@ export function useCachedCloudHabits(): HabitContextType {
   };
 
   const updateHabitDate: HabitContextType['updateHabitDate'] = (habitId, date, value) => {
-    if (canWrite) return cloud.updateHabitDate(habitId, date, value);
     const dateStr = format(date, 'yyyy-MM-dd');
     const normalized = Number.isFinite(value) ? value : 0;
+    keepUnsentAmount(habitId, dateStr, normalized);
+    if (canWrite) return cloud.updateHabitDate(habitId, date, normalized);
     record(() => ({ kind: 'setLog', habitId, date, dateStr, value: normalized }));
   };
 
