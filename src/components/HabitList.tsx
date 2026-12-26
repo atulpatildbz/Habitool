@@ -2,22 +2,21 @@ import { useHabits, Habit } from '../hooks/useHabits';
 import { Plus, ChevronUp } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { preloadIconSet } from '../lib/iconSet';
-import { cn } from '../lib/utils';
+import { useSettings } from '../lib/settings';
 import { Dialog, DialogContent, DialogTrigger } from './ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
 import { AuthButton } from './AuthButton';
 import { HabitForm, HabitFormValues } from './HabitForm';
-import { HabitCard, GraphViewMode, RecentDayOption } from './HabitCard';
+import { GraphViewOptions } from './GraphViewOptions';
+import { HabitCard } from './HabitCard';
 
-const RECENT_DAY_OPTIONS: RecentDayOption[] = [2, 3, 4, 5, 6, 7];
 const NO_LOGS: Record<string, number> = {};
 
 export function HabitList() {
   const { habits, logs, addHabit, deleteHabit, updateHabit, toggleHabitDate, updateHabitDate } = useHabits();
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
-  const [graphViewMode, setGraphViewMode] = useState<GraphViewMode>('year');
-  const [recentDays, setRecentDays] = useState<RecentDayOption>(5);
+  const { graphViewMode, recentDays } = useSettings();
 
   useEffect(preloadIconSet, []);
 
@@ -115,58 +114,7 @@ export function HabitList() {
             </button>
           </PopoverTrigger>
           <PopoverContent side="top" align="center" className="w-[min(92vw,320px)] rounded-2xl p-3">
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setGraphViewMode('year')}
-                  className={cn(
-                    "px-3 py-2 text-sm rounded-lg border transition-colors",
-                    graphViewMode === 'year'
-                      ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
-                      : "border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                  )}
-                >
-                  Year
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setGraphViewMode('recent')}
-                  className={cn(
-                    "px-3 py-2 text-sm rounded-lg border transition-colors",
-                    graphViewMode === 'recent'
-                      ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
-                      : "border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                  )}
-                >
-                  Last X Days
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="text-xs text-zinc-500 dark:text-zinc-400">Day window (2-7)</div>
-                <div className="grid grid-cols-6 gap-1.5">
-                  {RECENT_DAY_OPTIONS.map((days) => (
-                    <button
-                      key={days}
-                      type="button"
-                      onClick={() => {
-                        setRecentDays(days);
-                        setGraphViewMode('recent');
-                      }}
-                      className={cn(
-                        "py-1.5 text-xs rounded-md border transition-colors",
-                        graphViewMode === 'recent' && recentDays === days
-                          ? "border-zinc-900 bg-zinc-900 text-white dark:border-zinc-100 dark:bg-zinc-100 dark:text-zinc-900"
-                          : "border-zinc-200 dark:border-zinc-700 text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800"
-                      )}
-                    >
-                      {days}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
+            <GraphViewOptions />
           </PopoverContent>
         </Popover>
       </div>

@@ -1,6 +1,7 @@
 import { memo, useCallback, useMemo, useState } from 'react';
 import { Trash2, Check, Flame, Pencil, EllipsisVertical } from 'lucide-react';
 import { format } from 'date-fns';
+import { GraphViewMode, RecentDayOption } from '../lib/settings';
 import { cn } from '../lib/utils';
 import { calculateStreaks } from '../lib/streaks';
 import { Habit, HabitLog } from '../hooks/useHabits';
@@ -11,9 +12,6 @@ import { HabitIcon } from './HabitIcon';
 import { HabitStats } from './HabitStats';
 import { Dialog, DialogContent, DialogTrigger, DialogTitle } from './ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
-
-export type RecentDayOption = 2 | 3 | 4 | 5 | 6 | 7;
-export type GraphViewMode = 'year' | 'recent';
 
 const hexToRgba = (hex: string, alpha: number) => {
   const r = parseInt(hex.slice(1, 3), 16);
@@ -188,7 +186,7 @@ export const HabitCard = memo(function HabitCard({
           </div>
         </div>
       </DialogTrigger>
-      <DialogContent className="w-[95vw] max-w-sm p-6 rounded-2xl max-h-[90vh] overflow-y-auto">
+      <DialogContent className="w-[95vw] max-w-sm p-6 rounded-2xl">
         <DialogTitle className="sr-only">Track {habit.name}</DialogTitle>
         <CalendarView
           habit={habit}
