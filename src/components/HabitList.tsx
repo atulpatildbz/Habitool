@@ -1,6 +1,7 @@
 import { useHabits, Habit } from '../hooks/useHabits';
 import { Plus, ChevronUp } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { preloadIconSet } from '../lib/iconSet';
 import { cn } from '../lib/utils';
 import { Dialog, DialogContent, DialogTrigger } from './ui/dialog';
 import { Popover, PopoverContent, PopoverTrigger } from './ui/popover';
@@ -17,6 +18,8 @@ export function HabitList() {
   const [editingHabit, setEditingHabit] = useState<Habit | null>(null);
   const [graphViewMode, setGraphViewMode] = useState<GraphViewMode>('year');
   const [recentDays, setRecentDays] = useState<RecentDayOption>(5);
+
+  useEffect(preloadIconSet, []);
 
   const openAddModal = () => {
     setEditingHabit(null);

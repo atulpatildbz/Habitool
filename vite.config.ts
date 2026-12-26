@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import {defineConfig, loadEnv} from 'vite';
 import {VitePWA} from 'vite-plugin-pwa';
+import {iconNodes} from './icon-nodes-plugin';
 
 export default defineConfig(({mode}) => {
   const env = loadEnv(mode, '.', '');
@@ -16,6 +17,7 @@ export default defineConfig(({mode}) => {
     plugins: [
       react(),
       tailwindcss(),
+      iconNodes(),
       VitePWA({
         disable: isNativeBuild,
         registerType: 'autoUpdate',
@@ -40,10 +42,9 @@ export default defineConfig(({mode}) => {
           ],
         },
         workbox: {
-          // Precache only the basic Latin font. Other scripts are cached when first used (see runtimeCaching).
-          globPatterns: ['**/*.{js,css,html,svg}', '**/inter-latin-*.woff2'],
+          // Precache only the basic Latin font (other scripts cache on first use) and json (the lucide icon set, so habit icons and the picker work offline).
+          globPatterns: ['**/*.{js,json,css,html,svg}', '**/inter-latin-*.woff2'],
           globIgnores: ['**/inter-latin-ext-*.woff2'],
-          // The lucide icon set makes the main chunk large; precache it anyway so the app opens offline.
           maximumFileSizeToCacheInBytes: 6 * 1024 * 1024,
           navigateFallback: 'index.html',
           // Not precached, so opening an icon URL directly must reach the network rather than get the app shell.
