@@ -60,6 +60,15 @@ export default defineConfig(({mode}) => {
     define: {
       'process.env.GEMINI_API_KEY': JSON.stringify(env.GEMINI_API_KEY),
     },
+    build: {
+      rollupOptions: {
+        output: {
+          // Keep libraries in their own file so an app-only release leaves its hash alone
+          // and installed users don't download it again.
+          manualChunks: (id) => (id.includes('node_modules') ? 'vendor' : undefined),
+        },
+      },
+    },
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
