@@ -106,7 +106,7 @@ The app runs at `http://localhost:3000/Habitool/`.
 ### Tests
 
 - Unit tests (Vitest): `npm test`
-- End-to-end tests (Playwright, local-only mode): `npm run test:e2e`
+- End-to-end tests (Playwright, on desktop Chrome and emulated Android and iPhone; signed-in tests use a fake backend): `npm run test:e2e`
 - Type-check: `npm run lint`
 
 ## Convex Auth Environment (Backend)

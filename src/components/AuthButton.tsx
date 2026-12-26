@@ -6,6 +6,7 @@ import { useConvexAuth, useQuery } from "convex/react";
 import { LogIn, LogOut, Settings, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { isNativeApp } from "../lib/platform";
+import { SettingsDialog } from "./SettingsDialog";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 // @ts-ignore
 import { api } from "../../convex/_generated/api";
@@ -45,53 +46,60 @@ export function AuthButton() {
 
 function AccountMenu({ user, onSignOut }: { user: AuthUser | undefined; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const displayName = user?.name?.trim() || user?.email?.trim() || "Account";
   const initial = displayName.charAt(0).toUpperCase();
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          className="h-10 w-10 rounded-full border border-zinc-200 dark:border-zinc-700 overflow-hidden bg-zinc-200 dark:bg-zinc-800 flex items-center justify-center hover:border-zinc-300 dark:hover:border-zinc-500 transition-colors"
-          title={displayName}
-          aria-label="Account menu"
+    <>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            className="h-10 w-10 rounded-full border border-zinc-200 dark:border-zinc-700 overflow-hidden bg-zinc-200 dark:bg-zinc-800 flex items-center justify-center hover:border-zinc-300 dark:hover:border-zinc-500 transition-colors"
+            title={displayName}
+            aria-label="Account menu"
+          >
+            {user?.image ? (
+              <img src={user.image} alt="Google account avatar" className="h-full w-full object-cover" />
+            ) : (
+              <span className="text-sm font-semibold text-zinc-700 dark:text-zinc-200">{initial || "A"}</span>
+            )}
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="end"
+          sideOffset={8}
+          className="w-44 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-1"
         >
-          {user?.image ? (
-            <img src={user.image} alt="Google account avatar" className="h-full w-full object-cover" />
-          ) : (
-            <span className="text-sm font-semibold text-zinc-700 dark:text-zinc-200">{initial || "A"}</span>
-          )}
-        </button>
-      </PopoverTrigger>
-      <PopoverContent
-        align="end"
-        sideOffset={8}
-        className="w-44 rounded-xl border border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-900 p-1"
-      >
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-          aria-label="Settings"
-        >
-          <Settings size={14} />
-          <span>Settings</span>
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setOpen(false);
-            onSignOut();
-          }}
-          className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-          aria-label="Log out"
-        >
-          <LogOut size={14} />
-          <span>Log out</span>
-        </button>
-      </PopoverContent>
-    </Popover>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              setSettingsOpen(true);
+            }}
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+            aria-label="Settings"
+          >
+            <Settings size={14} />
+            <span>Settings</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false);
+              onSignOut();
+            }}
+            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm text-zinc-700 dark:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+            aria-label="Log out"
+          >
+            <LogOut size={14} />
+            <span>Log out</span>
+          </button>
+        </PopoverContent>
+      </Popover>
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+    </>
   );
 }
 

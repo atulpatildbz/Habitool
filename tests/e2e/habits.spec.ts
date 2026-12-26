@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { button, day, daysAgo, press } from "./helpers";
 
 function todayLabel() {
   return new Intl.DateTimeFormat("en-US", {
@@ -147,7 +148,8 @@ test("toggles between year and recent-day graph views", async ({ page }) => {
   await expect(viewButton).toContainText("Year View");
 });
 
-test("blocks the page behind an open dialog even where the overlay doesn't reach", async ({ page }) => {
+test("blocks the page behind an open dialog even where the overlay doesn't reach", async ({ page, isMobile }) => {
+  test.skip(isMobile, "a phone's dialog covers the controls this clicks through to");
   await gotoApp(page);
   await createHabit(page, "Journal");
 
@@ -178,10 +180,118 @@ test("shows Inter without contacting a font service", async ({ page }) => {
 
   // One face per script: basic Latin for the UI, Cyrillic for the habit name.
   const loadedFaces = () =>
-    page.evaluate(() => [...document.fonts].filter((face) => face.status === "loaded").map((face) => face.unicodeRange));
+    page.evaluate(() => [...document.fonts].filter((face) => face.status === "loaded").map((face) => face.unicodeRange.toUpperCase()));
   await expect.poll(loadedFaces).toEqual([
     expect.stringContaining("U+400-45F"),
     expect.stringContaining("U+0-FF"),
   ]);
   expect(fontServiceRequests).toEqual([]);
+});
+
+test("fills in and clears a past day on the year graph", async ({ page }) => {
+  await gotoApp(page);
+  await createHabit(page, "Read");
+  const past = daysAgo(10);
+
+  await press(day(page, past, "0 / 1"));
+  await expect(day(page, past, "1 / 1")).toHaveCount(1);
+  await expect(day(page, new Date(), "0 / 1")).toHaveCount(1);
+  await page.reload();
+  await press(day(page, past, "1 / 1"));
+  await expect(day(page, past, "0 / 1")).toHaveCount(1);
+});
+
+test("fills in yesterday on the recent-days graph, and keeps that view after a reload", async ({ page }) => {
+  await gotoApp(page);
+  await createHabit(page, "Read");
+  await press(button(page, "Open view options"));
+  await press(button(page, "2"));
+  await page.keyboard.press("Escape");
+
+  await press(day(page, daysAgo(1), "0 / 1"));
+  await expect(day(page, daysAgo(1), "1 / 1")).toHaveCount(1);
+
+  await page.reload();
+  await expect(button(page, "Open view options")).toContainText("Last 2 days");
+  await expect(day(page, daysAgo(1), "1 / 1")).toHaveCount(1);
+  await expect(day(page, daysAgo(2), "0 / 1")).toHaveCount(0);
+});
+
+test("ticks and unticks today", async ({ page }) => {
+  await gotoApp(page);
+  await createHabit(page, "Read");
+  const tick = button(page, "Toggle Read for today");
+
+  await press(tick);
+  await expect(day(page, new Date(), "1 / 1")).toHaveCount(1);
+  await press(tick);
+  await expect(day(page, new Date(), "0 / 1")).toHaveCount(1);
+});
+
+test("the calendar edits a day in an earlier month", async ({ page }) => {
+  await gotoApp(page);
+  await createHabit(page, "Water", { target: 8 });
+  const now = new Date();
+  const past = new Date(now.getFullYear(), now.getMonth() - 1, 15);
+
+  await press(page.getByRole("heading", { name: "Water" }));
+  const dialog = page.getByRole("dialog", { name: "Track Water" });
+  const thisMonth = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric" });
+  await press(dialog.getByRole("heading", { name: thisMonth.format(now) }).locator("..").getByRole("button").first());
+  await expect(dialog.getByRole("heading", { name: thisMonth.format(past) })).toBeVisible();
+  await press(button(dialog, "15"));
+  await dialog.getByRole("spinbutton").fill("5");
+  await press(button(dialog, "Close"));
+  await expect(dialog).toHaveCount(0);
+
+  await expect(day(page, past, "5 / 8")).toHaveCount(1);
+  await page.reload();
+  await expect(day(page, past, "5 / 8")).toHaveCount(1);
+});
+
+test("a new habit needs a name, and reopening it shows what was chosen", async ({ page }) => {
+  await gotoApp(page);
+  await press(button(page, "Add habit"));
+  await page.getByPlaceholder("Name your habit...").fill("   ");
+  await expect(button(page, "Create Habit")).toBeDisabled();
+
+  await page.getByPlaceholder("Name your habit...").fill("  Guitar ");
+  await page.getByPlaceholder("Search icons...").fill("guitar");
+  await press(button(page, "Guitar"));
+  await press(button(page, "Advanced"));
+  await page.getByLabel("Streak Goal").fill("30");
+  await press(button(page, "Create Habit"));
+  await expect(page.getByRole("heading", { name: "Guitar", exact: true })).toBeVisible();
+  await expect(page.getByText("0 / 30")).toBeVisible();
+
+  await press(button(page, "More options for Guitar"));
+  await press(button(page, "Edit"));
+  await expect(page.getByPlaceholder("Name your habit...")).toHaveValue("Guitar");
+  await expect(page.getByLabel("Streak Goal")).toHaveValue("30");
+  await press(button(page, "Close"));
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("counts a streak across days", async ({ page }) => {
+  await gotoApp(page);
+  await createHabit(page, "Read", { streakGoal: 9 });
+  for (const days of [0, 1, 2, 4]) await press(day(page, daysAgo(days), "0 / 1"));
+  await expect(page.getByText("3 / 9")).toBeVisible();
+});
+
+test("the whole habit form is reachable on a very small phone", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 480 });
+  await gotoApp(page);
+  await press(button(page, "Add habit"));
+  await page.getByPlaceholder("Name your habit...").fill("Read");
+  await press(button(page, "Advanced"));
+  await page.getByLabel("Daily Target").fill("2");
+  await press(button(page, "Close"));
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+
+  await press(button(page, "Add habit"));
+  await page.getByPlaceholder("Name your habit...").fill("Read");
+  await press(button(page, "Advanced"));
+  await press(button(page, "Create Habit"));
+  await expect(page.getByRole("heading", { name: "Read" })).toBeVisible();
 });
