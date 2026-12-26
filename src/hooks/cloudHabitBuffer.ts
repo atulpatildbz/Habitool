@@ -32,8 +32,9 @@ export interface CloudMutations {
  */
 export function applyOps(base: Snapshot, ops: BufferedOp[]): Snapshot {
   let habits = base.habits.slice();
-  const logs: HabitLog = {};
-  for (const habitId in base.logs) logs[habitId] = { ...base.logs[habitId] };
+  // Per-habit logs are shared with `base` and copied only on first write, so untouched
+  // habits keep their identity and their memoized cards don't re-render.
+  const logs: HabitLog = { ...base.logs };
 
   for (const op of ops) {
     if (op.kind === 'add') {
@@ -52,7 +53,9 @@ export function applyOps(base: Snapshot, ops: BufferedOp[]): Snapshot {
       habits = habits.filter((h) => h.id !== op.id);
       delete logs[op.id];
     } else if (op.kind === 'setLog') {
-      if (!logs[op.habitId]) logs[op.habitId] = {};
+      if (!logs[op.habitId] || logs[op.habitId] === base.logs[op.habitId]) {
+        logs[op.habitId] = { ...logs[op.habitId] };
+      }
       if (op.value <= 0) {
         delete logs[op.habitId][op.dateStr];
       } else {

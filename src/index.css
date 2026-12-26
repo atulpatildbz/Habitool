@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+@import "./fonts/inter.css";
 @import "tailwindcss";
 
 @theme {
@@ -13,4 +13,19 @@
   .scrollbar-hide::-webkit-scrollbar {
     display: none;
   }
+}
+
+/* An open dialog sets two inherited properties on <body> (pointer-events: none and the
+   scrollbar size), which would restyle every day cell on each open and close. Pin them
+   here, and cover the page with one element instead so it still can't be clicked. */
+#root {
+  position: relative;
+  pointer-events: auto;
+  --removed-body-scroll-bar-size: 0px;
+}
+body[data-scroll-locked] > #root::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 50;
 }
